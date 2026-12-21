@@ -155,7 +155,7 @@ class OwaspAndReportTests(unittest.TestCase):
     def test_coverage_reports_uncovered_categories(self):
         rows = {row["category"]: row for row in owasp_coverage([])}
         self.assertEqual(len(rows), 10)
-        self.assertFalse(rows["A04:2021"]["covered"])
+        self.assertTrue(rows["A04:2021"]["covered"])  # SL-QUAL-001 since v0.4
         self.assertFalse(rows["A09:2021"]["covered"])
         self.assertTrue(rows["A03:2021"]["covered"])
         self.assertIn("not covered", render_owasp_coverage([]))
@@ -246,7 +246,7 @@ class ProfileHistoryFixTests(unittest.TestCase):
             main([str(path), "--no-config", "--record-history", str(history)])
             self.assertEqual(len(load_history(history)), 1)
             payload = json.loads(history.read_text(encoding="utf-8"))
-            self.assertEqual(payload["version"], "0.3.0")
+            self.assertEqual(payload["version"], "0.4.0")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.4.0 - 2026-12-21
+
+Competitive-gap release, driven by docs/competitive-analysis.md
+(official public sources for Semgrep, Bandit, Snyk Code, CodeQL/GitHub
+Advanced Security and SonarQube/SonarCloud, consulted 2026-12-21;
+prices only where officially verified). Test suite grew from 90 to 101
+tests; measured line coverage of the package is 90.8% (3658/4029,
+stdlib `sys.monitoring` via `tools/coverage.py`).
+
+- SCA with real advisory data: `--sca` checks pinned dependencies
+  against OSV.dev (public, keyless), with a 24h JSON cache,
+  `--sca-cache` and `--sca-offline`. Only package names/versions leave
+  the machine; a failed or offline-uncached lookup is reported as
+  "not checked", never as clean. New rule SL-SCA-001 with advisory IDs,
+  CVE aliases, severity and fixed versions; duplicate GHSA/PYSEC
+  records for one CVE are de-duplicated.
+- IaC scanning: Dockerfile, Terraform and Docker Compose checks
+  (SL-IAC-001..004), discovered automatically in directory scans and
+  changed-file mode.
+- Git-history secret scanning: `--scan-git-history` (SL-SECRET-003),
+  findings redacted so reports never re-publish a credential.
+- Code metrics: `--metrics` (text/JSON) and `--quality` findings for
+  overly complex/long functions (SL-QUAL-001, OWASP A04). OWASP
+  coverage is now 9 of 10 categories; A09 remains uncovered.
+- 29 rules total. Zero runtime dependencies unchanged; the only
+  network call in the tool is the opt-in OSV lookup.
+
 ## 0.3.0 - 2026-12-21
 
 Rule, reporting, and workflow expansion. Test suite grew from 70 to 90

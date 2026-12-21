@@ -41,12 +41,29 @@ and Sourceline keeps that distinction.
 - **Custom rules** declared in configuration — project sources, sinks,
   and sanitizers — plus `.sourcelineignore`, baselines, and inline
   suppressions. See [docs/custom-rules.md](docs/custom-rules.md).
-- **22 rules mapped to the OWASP Top 10 (2021)**, including JWT
+- **29 rules mapped to the OWASP Top 10 (2021)**, including JWT
   verification bypass, CORS wildcard-with-credentials, insecure cookies,
-  Django/Flask misconfiguration, high-entropy secrets, and offline
-  dependency hygiene (unpinned or HTTP-fetched dependencies; no CVE
-  database is claimed). `--owasp-coverage` shows covered and uncovered
-  categories honestly.
+  Django/Flask misconfiguration, and high-entropy secrets.
+  `--owasp-coverage` shows covered and uncovered categories honestly
+  (9 of 10 covered; A09 logging/monitoring has no rule).
+- **Dependency analysis (SCA)**: offline hygiene (unpinned or
+  HTTP-fetched dependencies) plus opt-in `--sca`, which checks pinned
+  versions against the public OSV.dev advisory database — package
+  names/versions only, never source — with a 24h on-disk cache and
+  `--sca-offline` for cache-only CI runs. A failed lookup is reported,
+  never silently treated as clean.
+- **IaC scanning**: Dockerfile (unpinned base image, root user,
+  curl-pipe-shell, baked-in secrets), Terraform (world-open ingress,
+  public storage, disabled encryption) and Docker Compose
+  (privileged containers, Docker socket, host networking).
+- **Git-history secret scanning** (`--scan-git-history`): credential
+  shapes in past commits, always redacted in reports.
+- **Code metrics** (`--metrics`, `--quality`): size, branch complexity
+  and long/complex-function findings.
+- Positioning against Semgrep, Bandit, Snyk Code, CodeQL and
+  SonarQube/SonarCloud — including what Sourceline deliberately does
+  not attempt — is documented in
+  [docs/competitive-analysis.md](docs/competitive-analysis.md).
 - **Reports** as text, JSON, SARIF 2.1.0 (GitHub Code Scanning), HTML,
   CSV, and JUnit XML. See [docs/ci.md](docs/ci.md).
 - **Quality-gate profiles** (`--profile ci|owasp|strict`) with severity

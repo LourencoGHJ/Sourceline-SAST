@@ -8,8 +8,11 @@ from pathlib import Path
 from . import __version__
 from .baseline import apply_baseline, load_baseline, write_baseline
 from .config import ScanConfig, discover_config, load_config
+from .dependencies import is_dependency_file
 from .fixes import apply_fixes, plan_fixes, render_fix_diff
+from .githistory import scan_git_history
 from .history import compare_records, load_history, record_scan, render_comparison
+from .metrics import compute_metrics, quality_findings, render_metrics
 from .models import SEVERITY_ORDER, Finding
 from .profiles import PROFILES, evaluate_profile
 from .reporters import (
@@ -22,6 +25,7 @@ from .reporters import (
     render_text,
 )
 from .rules import RULES
+from .sca import collect_pinned, scan_dependencies_osv
 from .scanner import (
     changed_files,
     discover_ignore_file,
@@ -139,6 +143,37 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--list-rules", action="store_true", help="list available rules and exit"
+    )
+    parser.add_argument(
+        "--sca",
+        action="store_true",
+        help="check pinned dependencies against OSV.dev advisories "
+        "(sends package names/versions only)",
+    )
+    parser.add_argument(
+        "--sca-cache",
+        metavar="PATH",
+        help="OSV result cache file (default: .sourceline-osv-cache.json)",
+    )
+    parser.add_argument(
+        "--sca-offline",
+        action="store_true",
+        help="with --sca, use only the cache and never touch the network",
+    )
+    parser.add_argument(
+        "--scan-git-history",
+        action="store_true",
+        help="also scan git history for committed secrets (redacted)",
+    )
+    parser.add_argument(
+        "--quality",
+        action="store_true",
+        help="add code-quality findings for overly complex/long functions",
+    )
+    parser.add_argument(
+        "--metrics",
+        action="store_true",
+        help="print code metrics (size, complexity) and exit",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
@@ -289,6 +324,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         print(render_comparison(compare_records(records[-2], records[-1])))
         return 0
+    if args.metrics:
+        files: list[Path] = []
+        for raw in args.paths or ["."]:
+            path = Path(raw)
+            if path.is_dir():
+                files.extend(sorted(path.rglob("*.py")))
+            elif path.suffix == ".py" and path.is_file():
+                files.append(path)
+        print(render_metrics(compute_metrics(files), as_json=args.format == "json"))
+        return 0
     if args.write and not args.fix:
         parser.error("--write only makes sense together with --fix")
     if not args.paths and not (args.changed or args.changed_since or args.files_from):
@@ -322,6 +367,59 @@ def main(argv: Sequence[str] | None = None) -> int:
             entry_files=entry_files,
         )
         findings, errors = result.findings, result.errors
+        extra: list[Finding] = []
+        if args.sca:
+            dep_files: list[Path] = []
+            for raw in roots:
+                root_path = Path(raw)
+                if root_path.is_dir():
+                    dep_files.extend(
+                        candidate
+                        for pattern in ("requirements*.txt", "pyproject.toml")
+                        for candidate in sorted(root_path.rglob(pattern))
+                        if is_dependency_file(candidate)
+                    )
+                elif is_dependency_file(root_path):
+                    dep_files.append(root_path)
+            sca_findings, sca_notes = scan_dependencies_osv(
+                collect_pinned(dep_files),
+                cache_path=args.sca_cache or ".sourceline-osv-cache.json",
+                offline=args.sca_offline,
+            )
+            extra.extend(
+                item for item in sca_findings
+                if item.rule_id not in config.disabled_rules
+            )
+            for note in sca_notes:
+                print(f"sourceline: {note}", file=sys.stderr)
+        if args.scan_git_history:
+            history_root = git_root(roots[0] if roots else ".")
+            if history_root is None:
+                errors = [*errors, "--scan-git-history requires a git worktree"]
+            else:
+                history_findings, history_errors = scan_git_history(
+                    history_root, disabled_rules=config.disabled_rules
+                )
+                extra.extend(history_findings)
+                errors = [*errors, *history_errors]
+        if args.quality:
+            py_files: list[Path] = []
+            for raw in roots:
+                root_path = Path(raw)
+                if root_path.is_dir():
+                    py_files.extend(sorted(root_path.rglob("*.py")))
+                elif root_path.suffix == ".py" and root_path.is_file():
+                    py_files.append(root_path)
+            extra.extend(quality_findings(compute_metrics(py_files), config.disabled_rules))
+        if extra:
+            merged = {
+                (item.rule_id, item.file, item.line, item.sink): item
+                for item in [*findings, *extra]
+            }
+            findings = sorted(
+                merged.values(),
+                key=lambda item: (item.file, item.line, item.column, item.rule_id),
+            )
         if args.verbose:
             print(
                 f"sourceline: scanned {result.files_scanned} file(s), "

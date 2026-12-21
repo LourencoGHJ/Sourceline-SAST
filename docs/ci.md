@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: LourencoGHJ/Sourceline-SAST@v0.3.0
+      - uses: LourencoGHJ/Sourceline-SAST@v0.4.0
         with:
           paths: src
           profile: owasp
@@ -101,7 +101,7 @@ sourceline src --baseline baseline.json         # fail only on new ones
 ```yaml
 repos:
   - repo: https://github.com/LourencoGHJ/Sourceline-SAST
-    rev: v0.3.0
+    rev: v0.4.0
     hooks:
       - id: sourceline
 ```

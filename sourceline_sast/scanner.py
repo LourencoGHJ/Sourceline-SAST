@@ -25,6 +25,7 @@ from . import __version__
 from .analyzer import NOT_ROUTED, FileAnalyzer
 from .config import DEFAULT_EXCLUDES
 from .dependencies import analyze_dependency_file, is_dependency_file
+from .iac import analyze_iac_file, is_iac_file
 from .models import Finding, Taint
 from .rules import CustomRules
 
@@ -144,7 +145,12 @@ def collect_files(
             )
             dependency_files = sorted(
                 candidate
-                for pattern in ("requirements*.txt", "pyproject.toml")
+                for pattern in (
+                    "requirements*.txt", "pyproject.toml", "Dockerfile",
+                    "Dockerfile.*", "*.dockerfile", "*.tf",
+                    "docker-compose.yml", "docker-compose.yaml",
+                    "compose.yml", "compose.yaml",
+                )
                 for candidate in path.rglob(pattern)
             )
             entries.extend(
@@ -162,11 +168,11 @@ def collect_files(
             )
             if not _is_excluded(path, patterns) and not _ignored(path, ignore, root):
                 entries.append(path)
-        elif is_dependency_file(path):
+        elif is_dependency_file(path) or is_iac_file(path):
             if not _is_excluded(path, patterns) and not _ignored(path, ignore, root):
                 entries.append(path)
         else:
-            errors.append(f"not a Python file: {path}")
+            errors.append(f"not a scannable file: {path}")
 
     def unique(files: list[Path]) -> list[Path]:
         seen: dict[Path, Path] = {}
@@ -575,7 +581,11 @@ def changed_files(
     seen: set[Path] = set()
     for name in names:
         candidate = root_path / name
-        if (candidate.suffix == ".py" or is_dependency_file(candidate)) and candidate.is_file():
+        if (
+            candidate.suffix == ".py"
+            or is_dependency_file(candidate)
+            or is_iac_file(candidate)
+        ) and candidate.is_file():
             resolved = candidate.resolve()
             if resolved not in seen:
                 seen.add(resolved)
@@ -589,9 +599,10 @@ def changed_files(
 
 def _scan_one(job: tuple) -> tuple[list[Finding], list[str]]:
     entry, index_files, disabled_rules, custom = job
-    if is_dependency_file(entry):
+    if is_dependency_file(entry) or is_iac_file(entry):
+        analyze = analyze_iac_file if is_iac_file(entry) else analyze_dependency_file
         try:
-            return analyze_dependency_file(entry, disabled_rules), []
+            return analyze(entry, disabled_rules), []
         except OSError as exc:
             return [], [f"could not read {entry}: {exc}"]
     scanner = ProjectScanner(ModuleIndex(index_files), disabled_rules, custom)
