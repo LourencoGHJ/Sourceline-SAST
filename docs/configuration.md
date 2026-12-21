@@ -52,3 +52,39 @@ response = requests.get(url)  # sourceline: ignore[SL-SSRF-001]
 
 Omitting the rule list suppresses every rule on that line. Prefer naming the
 rule; blanket suppressions hide regressions.
+
+## Scan behaviour keys
+
+```toml
+jobs = 0                          # parallel workers; 0 = all CPUs
+cache_dir = ".sourceline-cache"   # incremental cache directory
+format = "sarif"                  # text | json | sarif | html
+```
+
+CLI flags `--jobs`, `--cache`/`--cache-dir`, and `--format` override
+these. Custom sources, sinks, and sanitizers live under
+`[tool.sourceline.custom]`; see [custom-rules.md](custom-rules.md).
+
+## .sourcelineignore
+
+A `.sourcelineignore` file next to the scanned root excludes paths with
+gitignore-flavoured patterns: `#` comments, directory patterns ending
+in `/`, globs, and `!` negations (last matching pattern wins). Use
+`--ignore-file PATH` to choose a file or `--no-ignore` to disable it.
+
+```text
+generated/
+*.gen.py
+!keep.gen.py
+```
+
+## Diff mode
+
+```bash
+sourceline --changed                     # staged + unstaged + untracked
+sourceline --changed-since origin/main   # pull-request range
+sourceline --files-from changed.txt      # explicit list ('-' for stdin)
+```
+
+Entry points are restricted to the changed Python files, while import
+resolution still sees the whole tree.

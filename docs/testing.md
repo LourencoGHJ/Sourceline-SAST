@@ -10,7 +10,7 @@ after that workflow has actually run in the GitHub repository.
 
 - Date: 2026-12-21
 - Python: 3.12.3
-- Sourceline: 0.1.1
+- Sourceline: 0.2.0
 - Runtime dependencies: none
 - Test runner: Python standard-library `unittest`
 
@@ -42,7 +42,7 @@ Expected exit codes:
 
 ```text
 $ python -m unittest discover -s tests -q
-Ran 56 tests in 1.510s
+Ran 70 tests in 2.662s
 OK
 
 $ sourceline examples/vulnerable.py --no-config --format json
@@ -59,18 +59,19 @@ exit code: 0
 ```
 
 A clean-copy installation into a fresh virtual environment was also
-checked: `sourceline --version` reported `sourceline 0.1.1`, and the
+checked: `sourceline --version` reported `sourceline 0.2.0`, and the
 installed console script scanned the safe example with exit code `0`.
 
-As an additional smoke test on real code outside this repository, the
-Python 3.12 standard-library `http` and `email` packages were scanned
-with no findings and no errors. A wider scan of the local Python 3.12
-standard library, excluding its `test` package, completed in about
-8.5 seconds with 45 findings and no scan errors. Most of those findings
-are command-line tools deliberately opening or executing paths supplied
-through `sys.argv` or environment variables; they are reported because
-Sourceline treats those as taint sources, not because every one is a
-confirmed vulnerability.
+As an additional smoke test on real code outside this repository,
+`tools/benchmark.py` scanned the Python 3.12 standard-library `http`,
+`email`, `json`, and `xml` packages (61 files, 26,142 lines) with no
+findings and no errors in 2.80s single-threaded and 1.95s with
+`--jobs 4`. See [benchmarks.md](benchmarks.md) for methodology and
+caveats. Wider stdlib scans do report findings in command-line tools
+that deliberately open or execute paths supplied through `sys.argv` or
+environment variables; they are reported because Sourceline treats
+those as taint sources, not because every one is a confirmed
+vulnerability.
 
 ## Coverage matrix
 
@@ -88,6 +89,11 @@ confirmed vulnerability.
 | Examples | The vulnerable example produces exactly 15 findings; the safe example and the package self-scan produce none |
 | Local attack simulation | Deliberately vulnerable localhost lab, benign XSS/SQLi/path-traversal payloads, controls, and attack-to-finding correlation; see [attack-simulation.md](attack-simulation.md) |
 | Performance regression | A chain of 17 helpers that each call the previous helper twice is analysed without exponential rescanning |
+| Cross-file analysis | Sink in an imported helper, source returned from an imported helper, sanitizer in another module, method of an imported class, relative imports, imported module-level values, module-attribute calls |
+| Custom rules | Config-declared sources/sinks/sanitizers via library API and TOML, custom rule metadata in SARIF |
+| Incremental scans | `.sourcelineignore` with negation, cache hits, cache invalidation when an imported helper changes, parallel results identical to sequential, git `--changed` in a real temporary repository, `--files-from` lists |
+| HTML report | Self-contained output, finding content escaped, no external references |
+| Lint and types | `ruff check sourceline_sast tests tools` clean; `mypy sourceline_sast` clean (10 files), run locally with ruff 0.17.8 / mypy 2.5.0 |
 
 The framework fixtures live in `tests/fixtures/`:
 
@@ -123,10 +129,12 @@ python tools/generate_demo_assets.py
 - Passing these tests proves the covered patterns behave as expected; it
   does not prove that arbitrary Flask, Django, FastAPI, or SQLAlchemy
   applications are free of false negatives.
-- Analysis is per file. Taint does not cross module boundaries.
-- Dynamic Python, custom sanitizers, values stored in databases or
-  caches, and framework behaviour hidden behind decorators can still
-  hide sources or sinks.
+- Cross-file analysis follows project-local imports resolved by path
+  suffix; installed-package internals and dynamic imports may not
+  resolve. Python only — no bytecode or other languages.
+- Dynamic Python, undeclared custom sanitizers, values stored in
+  databases or caches, and framework behaviour hidden behind decorators
+  can still hide sources or sinks.
 - Pattern rules are heuristics. In particular, `sys.argv` and environment
   variables are treated as taint sources even in command-line tools where
   using them is intentional.

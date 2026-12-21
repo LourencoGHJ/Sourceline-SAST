@@ -1,0 +1,8 @@
+.git
+.venv
+__pycache__
+*.egg-info
+.sourceline-cache
+tests
+examples
+docs

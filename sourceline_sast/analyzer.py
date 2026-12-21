@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-import fnmatch
 import re
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from tokenize import open as tokenize_open
-from typing import Iterable
 
-from .config import DEFAULT_EXCLUDES
 from .models import ALL_CATEGORIES, Finding, Taint
 from .rules import (
     FULL_SANITIZERS,
@@ -16,6 +14,8 @@ from .rules import (
     REQUEST_SOURCE_METHODS,
     RULES,
     SANITIZERS,
+    CustomRules,
+    _name_matches,
 )
 
 SECRET_NAME = re.compile(
@@ -38,6 +38,8 @@ SECRET_NAME_EXCLUSION = re.compile(
     r"(?:^|[._-])(?:type|name|hint|label|field|header|param|url|path|id)$",
     re.IGNORECASE,
 )
+NOT_ROUTED = object()
+
 SUPPRESSION = re.compile(
     r"#\s*sourceline:\s*ignore(?:\[([A-Z0-9,\- ]+)\])?",
     re.IGNORECASE,
@@ -59,6 +61,17 @@ class FileAnalyzer:
     path: Path
     source_code: str
     disabled_rules: frozenset[str] = frozenset()
+    custom: CustomRules = field(default_factory=CustomRules)
+    # Optional project-level resolver for calls into other local modules.
+    # Signature: (caller, dotted_target, node, arg_taints, keyword_taints)
+    # returning the taint of the call result, or None. Set by the scanner;
+    # standalone single-file analysis leaves it unset.
+    resolver: Callable[..., Taint | object] | None = None
+    value_resolver: Callable[..., Taint | object] | None = None
+    classes: dict[str, dict[str, FunctionInfo]] = field(default_factory=dict)
+    instance_types: dict[str, str] = field(default_factory=dict)
+    _module_env: dict[str, Taint] = field(default_factory=dict)
+    _analyzed: bool = False
     tree: ast.Module = field(init=False)
     lines: list[str] = field(init=False)
     aliases: dict[str, str] = field(default_factory=dict)
@@ -78,9 +91,13 @@ class FileAnalyzer:
         self.tree = ast.parse(self.source_code, filename=str(self.path))
         self.lines = self.source_code.splitlines()
         self._collect_imports_and_functions()
+        self._collect_classes()
 
     def analyze(self) -> list[Finding]:
-        self._process_body(self.tree.body, {})
+        env: dict[str, Taint] = {}
+        self._process_body(self.tree.body, env)
+        self._module_env = env
+        self._analyzed = True
         self._check_hardcoded_secrets()
         return sorted(
             self.findings,
@@ -102,6 +119,16 @@ class FileAnalyzer:
                     self.aliases[local] = alias.name if alias.asname else local
             elif isinstance(node, ast.ImportFrom):
                 module = node.module or ""
+                if node.level:
+                    # Relative import: anchor at this file's package. The
+                    # scanner resolves by module-name suffix, so keeping
+                    # the last few directory names is enough.
+                    parts = [part for part in self.path.parent.parts if part != "/"]
+                    keep = parts[-(node.level + 1):] if parts else []
+                    if node.level > 1:
+                        keep = keep[: -(node.level - 1)] or keep[:1]
+                    base = ".".join(keep)
+                    module = f"{base}.{module}" if module else base
                 for alias in node.names:
                     local = alias.asname or alias.name
                     self.aliases[local] = (
@@ -162,6 +189,28 @@ class FileAnalyzer:
                 )
                 self.functions.setdefault(node.name, []).append(info)
 
+    def _collect_classes(self) -> None:
+        def visit(body: Iterable[ast.stmt], prefix: str = "") -> None:
+            for node in body:
+                if isinstance(node, ast.ClassDef):
+                    methods: dict[str, FunctionInfo] = {}
+                    for item in node.body:
+                        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                            for info in self.functions.get(item.name, []):
+                                if info.node is item:
+                                    methods[item.name] = info
+                    self.classes[prefix + node.name] = methods
+                    visit(node.body, prefix + node.name + ".")
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    visit(node.body, prefix)
+
+        visit(self.tree.body)
+
+    def module_env(self) -> dict[str, Taint]:
+        if not self._analyzed:
+            self.analyze()
+        return dict(self._module_env)
+
     def _dotted_name(self, node: ast.AST) -> str | None:
         parts: list[str] = []
         current = node
@@ -181,12 +230,13 @@ class FileAnalyzer:
 
     def _source_from_node(self, node: ast.AST) -> Taint | None:
         dotted = self._dotted_name(node)
+        lineno = int(getattr(node, "lineno", 1))
         if dotted in {"os.environ", "environ"}:
-            return self._source("os.environ", node.lineno)
+            return self._source("os.environ", lineno)
         if dotted in {"sys.argv", "argv"}:
-            return self._source("sys.argv", node.lineno)
+            return self._source("sys.argv", lineno)
         if dotted in {"sys.stdin", "stdin"}:
-            return self._source("sys.stdin", node.lineno)
+            return self._source("sys.stdin", lineno)
 
         if isinstance(node, ast.Attribute) and node.attr in REQUEST_SOURCE_ATTRS:
             owner = self._dotted_name(node.value)
@@ -227,6 +277,17 @@ class FileAnalyzer:
         key = self._storage_key(node)
         if key and key in env:
             return env[key]
+
+        if (
+            isinstance(node, ast.Name)
+            and self.value_resolver is not None
+            and node.id in self.aliases
+        ):
+            resolved = self.value_resolver(self, self.aliases[node.id], node)
+            if isinstance(resolved, Taint):
+                return resolved
+            if resolved is not NOT_ROUTED:
+                return None
 
         if isinstance(node, ast.Call):
             return self._eval_call(node, env)
@@ -298,6 +359,9 @@ class FileAnalyzer:
 
         if dotted == "input":
             return self._source("input()", node.lineno)
+        for declared in self.custom.sources:
+            if _name_matches(declared, dotted):
+                return self._source(f"{declared}()", node.lineno)
         if dotted in {"os.getenv", "getenv"}:
             return self._source("os.getenv()", node.lineno)
         if isinstance(node.func, ast.Attribute):
@@ -326,18 +390,6 @@ class FileAnalyzer:
             else None
         )
         combined = self._merge_many([object_taint, *arg_taints, *keyword_taints])
-        if combined is None:
-            return None
-        if dotted in FULL_SANITIZERS or short_name in {"int", "float"}:
-            return combined.sanitized(ALL_CATEGORIES)
-        if dotted in SANITIZERS:
-            return combined.sanitized(SANITIZERS[dotted])
-        if short_name == "escape" and dotted.split(".")[0] in {
-            "html",
-            "markupsafe",
-            "django",
-        }:
-            return combined.sanitized({"xss"})
 
         if short_name in {"append", "extend", "add", "update"} and isinstance(
             node.func, ast.Attribute
@@ -348,17 +400,138 @@ class FileAnalyzer:
                 env[owner_key] = (
                     combined if existing is None else existing.merged(combined)
                 )
-        if short_name in self.functions and short_name not in self._call_stack:
-            returned = self._analyze_local_call(
-                short_name, node, arg_taints, keyword_taints
+
+        if combined is not None:
+            if dotted in FULL_SANITIZERS or short_name in {"int", "float"}:
+                return combined.sanitized(ALL_CATEGORIES)
+            if dotted in SANITIZERS:
+                return combined.sanitized(SANITIZERS[dotted])
+            for declared, categories in self.custom.sanitizers.items():
+                if _name_matches(declared, dotted):
+                    if "all" in categories:
+                        return combined.sanitized(ALL_CATEGORIES)
+                    return combined.sanitized(categories)
+            if short_name == "escape" and dotted.split(".")[0] in {
+                "html",
+                "markupsafe",
+                "django",
+            }:
+                return combined.sanitized({"xss"})
+
+        # Local helpers and project-local imports are analysed even when
+        # no argument is tainted: the callee may itself read a source and
+        # return it, or reach a sink with data it read on its own.
+        routed = self._route_call(node, dotted, short_name, arg_taints, keyword_taints)
+        if routed is not NOT_ROUTED:
+            if isinstance(routed, Taint):
+                return routed
+            if combined is None:
+                return None
+            return combined.with_step(
+                f"propagation: {dotted or short_name}() (line {node.lineno})"
             )
-            if returned is not None:
-                return returned
+
+        if combined is None:
+            return None
         if dotted:
             return combined.with_step(
                 f"propagation: {dotted}() (line {node.lineno})"
             )
         return combined
+
+    def _route_call(self, node, dotted, short_name, arg_taints, keyword_taints):
+        """Analyse a call into a local helper or another project module.
+
+        Returns the result taint (possibly None) when the call was routed,
+        or the NOT_ROUTED sentinel for ordinary library calls.
+        """
+        if isinstance(node.func, ast.Attribute):
+            owner = self._dotted_name(node.func.value) or ""
+            if owner in {"self", "cls"}:
+                if short_name in self.functions and short_name not in self._call_stack:
+                    return self._analyze_local_call(
+                        short_name, node, arg_taints, keyword_taints
+                    )
+                return NOT_ROUTED
+            target = None
+            if owner and owner in self.instance_types:
+                target = f"{self.instance_types[owner]}.{short_name}"
+            elif isinstance(node.func.value, ast.Call):
+                constructor = self._dotted_name(node.func.value.func) or ""
+                if constructor:
+                    target = f"{constructor}.{short_name}"
+            elif dotted:
+                target = dotted
+            if target is None:
+                return NOT_ROUTED
+            # Method of a class defined in this file.
+            head = target.rsplit(".", 1)[0] if "." in target else ""
+            if head in self.classes and short_name in self.classes[head]:
+                if short_name in self._call_stack:
+                    return None
+                return self.analyze_call(
+                    self.classes[head][short_name],
+                    short_name,
+                    node,
+                    arg_taints,
+                    keyword_taints,
+                    is_method_call=True,
+                )
+            if self.resolver is not None and self._is_imported_target(target, node):
+                return self.resolver(
+                    self, target, node, arg_taints, keyword_taints
+                )
+            return NOT_ROUTED
+        if isinstance(node.func, ast.Name):
+            if short_name in self.functions:
+                if short_name in self._call_stack:
+                    return None
+                return self._analyze_local_call(
+                    short_name, node, arg_taints, keyword_taints
+                )
+            if short_name in self.classes:
+                methods = self.classes[short_name]
+                if "__init__" in methods and "__init__" not in self._call_stack:
+                    self.analyze_call(
+                        methods["__init__"],
+                        "__init__",
+                        node,
+                        arg_taints,
+                        keyword_taints,
+                        is_method_call=True,
+                    )
+                return None
+            if self.resolver is not None and dotted and short_name in self.aliases:
+                return self.resolver(
+                    self, dotted, node, arg_taints, keyword_taints
+                )
+        return NOT_ROUTED
+
+    def _is_imported_target(self, target: str, node: ast.Call) -> bool:
+        """Only follow calls whose root name came from an import.
+
+        Without this gate, ``app.run()`` on a Flask object would resolve
+        against any project file that happens to define ``run``.
+        """
+        root = target.split(".")[0]
+        if root in self.aliases:
+            return True
+        if any(
+            target == imported or target.startswith(imported + ".")
+            for imported in self.aliases.values()
+        ):
+            return True
+        if isinstance(node.func, ast.Attribute) and isinstance(
+            node.func.value, ast.Name
+        ):
+            instance_type = self.instance_types.get(node.func.value.id, "")
+            return instance_type.split(".")[0] in self.aliases
+        if isinstance(node.func, ast.Attribute) and isinstance(
+            node.func.value, ast.Call
+        ):
+            constructor = self._dotted_name(node.func.value.func) or ""
+            return constructor.split(".")[0] in self.aliases
+        return False
 
     def _function_info(self, name: str, node: ast.Call) -> FunctionInfo:
         candidates = self.functions[name]
@@ -376,22 +549,41 @@ class FileAnalyzer:
         keyword_taints: list[Taint | None],
     ) -> Taint | None:
         info = self._function_info(name, node)
+        return self.analyze_call(
+            info,
+            name,
+            node,
+            arg_taints,
+            keyword_taints,
+            is_method_call=isinstance(node.func, ast.Attribute),
+        )
+
+    def analyze_call(
+        self,
+        info: FunctionInfo,
+        name: str,
+        node: ast.Call,
+        arg_taints: list[Taint | None],
+        keyword_taints: list[Taint | None],
+        is_method_call: bool = False,
+    ) -> Taint | None:
+        """Analyse one function/method body with concrete argument taint.
+
+        Findings reached inside the callee are recorded on this analyser;
+        the taint of the return value flows back to the caller.
+        """
         env: dict[str, Taint] = {}
-        params = info.params[1:] if info.is_method and isinstance(
-            node.func, ast.Attribute
-        ) else info.params
-        for param, taint in zip(params, arg_taints):
+        params = info.params[1:] if info.is_method and is_method_call else info.params
+        for param, taint in zip(params, arg_taints, strict=False):
             if taint is not None:
                 env[param] = taint.with_step(
                     f"propagation: argument {param} of {name}() (line {node.lineno})"
                 )
-        for keyword, taint in zip(node.keywords, keyword_taints):
+        for keyword, taint in zip(node.keywords, keyword_taints, strict=False):
             if keyword.arg and taint is not None:
                 env[keyword.arg] = taint.with_step(
                     f"propagation: argument {keyword.arg} of {name}() (line {node.lineno})"
                 )
-        if not env:
-            return None
         cache_key = (
             id(info.node),
             tuple(
@@ -431,7 +623,7 @@ class FileAnalyzer:
             if isinstance(value_node, (ast.Tuple, ast.List)) and len(
                 target.elts
             ) == len(value_node.elts):
-                for element, item in zip(target.elts, value_node.elts):
+                for element, item in zip(target.elts, value_node.elts, strict=False):
                     self._assign_target(
                         element, self._eval(item, env), env, line, item
                     )
@@ -584,6 +776,8 @@ class FileAnalyzer:
                 if isinstance(node.value, ast.Call):
                     called = self._dotted_name(node.value.func) or ""
                     key = self._storage_key(target)
+                    if key and called:
+                        self.instance_types[key] = called
                     if key and called.rsplit(".", 1)[-1] in {
                         "Session", "Client", "AsyncClient"
                     }:
@@ -628,7 +822,10 @@ class FileAnalyzer:
                     and self._route_depth
                     and value is not None
                     and value.is_unsafe_for("xss")
-                    and isinstance(node.value, (ast.Name, ast.Subscript, ast.JoinedStr, ast.BinOp, ast.IfExp))
+                    and isinstance(
+                        node.value,
+                        (ast.Name, ast.Subscript, ast.JoinedStr, ast.BinOp, ast.IfExp),
+                    )
                 ):
                     self._add_finding(
                         node, "SL-XSS-001", "return response", value
@@ -684,7 +881,7 @@ class FileAnalyzer:
                     )
             self._process_body(node.body, env)
             return
-        if isinstance(node, ast.Try) or type(node).__name__ == "TryStar":
+        if isinstance(node, (ast.Try, ast.TryStar)):
             self._process_body(node.body, env)
             for handler in node.handlers:
                 handler_env = dict(env)
@@ -733,9 +930,11 @@ class FileAnalyzer:
         return False
 
     def _character_column(self, node: ast.AST) -> int:
-        if not 1 <= node.lineno <= len(self.lines):
-            return node.col_offset + 1
-        prefix = self.lines[node.lineno - 1].encode("utf-8")[: node.col_offset]
+        lineno = getattr(node, "lineno", 1)
+        col_offset = getattr(node, "col_offset", 0)
+        if not 1 <= lineno <= len(self.lines):
+            return int(col_offset) + 1
+        prefix = self.lines[lineno - 1].encode("utf-8")[:col_offset]
         return len(prefix.decode("utf-8", errors="ignore")) + 1
 
     def _add_finding(
@@ -746,23 +945,23 @@ class FileAnalyzer:
         taint: Taint | None = None,
         source_label: str = "configuration",
     ) -> None:
-        if rule_id in self.disabled_rules or self._suppressed(rule_id, node.lineno):
+        lineno = int(getattr(node, "lineno", 1))
+        col_offset = int(getattr(node, "col_offset", 0))
+        if rule_id in self.disabled_rules or self._suppressed(rule_id, lineno):
             return
-        rule = RULES[rule_id]
+        rule = self.custom.rule_map().get(rule_id) or RULES[rule_id]
         sources = taint.sources if taint else (source_label,)
         flow = (
-            (*taint.flow, f"sink: {sink} (line {node.lineno})")
+            (*taint.flow, f"sink: {sink} (line {lineno})")
             if taint
-            else (f"pattern: {sink} (line {node.lineno})",)
+            else (f"pattern: {sink} (line {lineno})",)
         )
         snippet = (
-            self.lines[node.lineno - 1].strip()
-            if 1 <= node.lineno <= len(self.lines)
-            else ""
+            self.lines[lineno - 1].strip() if 1 <= lineno <= len(self.lines) else ""
         )
         if rule_id == "SL-SECRET-001":
             snippet = re.sub(r"(['\"]).*?\1", r"\1<redacted>\1", snippet)
-        key = (rule_id, str(self.path), node.lineno, node.col_offset, sink)
+        key = (rule_id, str(self.path), lineno, col_offset, sink)
         if key in self._finding_keys:
             return
         self._finding_keys.add(key)
@@ -773,7 +972,7 @@ class FileAnalyzer:
                 severity=rule.severity,
                 cwe=rule.cwe,
                 file=str(self.path),
-                line=node.lineno,
+                line=lineno,
                 column=self._character_column(node),
                 sink=sink,
                 sources=sources,
@@ -858,7 +1057,7 @@ class FileAnalyzer:
                         )
                         pairs.append((env_name, default))
             elif isinstance(node, ast.Dict):
-                for key_node, value_node in zip(node.keys, node.values):
+                for key_node, value_node in zip(node.keys, node.values, strict=False):
                     if isinstance(key_node, ast.Constant) and isinstance(
                         key_node.value, str
                     ):
@@ -912,6 +1111,23 @@ class FileAnalyzer:
             [self._eval(arg, env) for arg in node.args]
             + [self._eval(keyword.value, env) for keyword in node.keywords]
         )
+
+        for custom_sink in self.custom.sinks:
+            if _name_matches(custom_sink.call, dotted or short_name):
+                if len(node.args) > custom_sink.argument:
+                    sink_taint = self._eval(node.args[custom_sink.argument], env)
+                else:
+                    sink_taint = all_args
+                if sink_taint is not None and sink_taint.is_unsafe_for(
+                    custom_sink.category
+                ):
+                    self._add_finding(
+                        node,
+                        custom_sink.rule_id,
+                        f"{short_name}()",
+                        sink_taint,
+                    )
+                return
 
         def report(rule_id: str, category: str, taint: Taint | None, sink=None):
             if taint is not None and taint.is_unsafe_for(category):
@@ -1029,7 +1245,7 @@ class FileAnalyzer:
             return
         if dotted in {"yaml.load", "yaml.unsafe_load"}:
             loader = node.args[1] if len(node.args) > 1 else self._keyword(node, "Loader")
-            loader_name = self._dotted_name(loader) if loader else ""
+            loader_name = (self._dotted_name(loader) or "") if loader else ""
             safe_loader = bool(loader_name) and loader_name.endswith(
                 ("SafeLoader", "CSafeLoader")
             )
@@ -1051,7 +1267,7 @@ class FileAnalyzer:
         }
         if dotted in xml_calls:
             parser = self._keyword(node, "parser")
-            parser_name = self._dotted_name(parser) if parser else ""
+            parser_name = (self._dotted_name(parser) or "") if parser else ""
             if not parser_name.startswith("defusedxml"):
                 report("SL-XXE-001", "xxe", first)
             return
@@ -1137,72 +1353,23 @@ def analyze_source(
     source_code: str,
     path: str | Path = "<memory>",
     disabled_rules: Iterable[str] = (),
+    custom: CustomRules | None = None,
 ) -> list[Finding]:
     return FileAnalyzer(
-        Path(path), source_code, frozenset(disabled_rules)
+        Path(path),
+        source_code,
+        frozenset(disabled_rules),
+        custom or CustomRules(),
     ).analyze()
 
 
 def analyze_file(
-    path: str | Path, disabled_rules: Iterable[str] = ()
+    path: str | Path,
+    disabled_rules: Iterable[str] = (),
+    custom: CustomRules | None = None,
 ) -> list[Finding]:
     file_path = Path(path)
     with tokenize_open(file_path) as handle:
-        return analyze_source(handle.read(), file_path, disabled_rules)
+        return analyze_source(handle.read(), file_path, disabled_rules, custom)
 
 
-def _is_excluded(path: Path, patterns: Iterable[str]) -> bool:
-    text = path.as_posix()
-    for pattern in patterns:
-        if pattern in path.parts:
-            return True
-        if fnmatch.fnmatch(text, pattern) or fnmatch.fnmatch(path.name, pattern):
-            return True
-    return False
-
-
-def analyze_paths(
-    paths: Iterable[str | Path],
-    exclude: Iterable[str] = DEFAULT_EXCLUDES,
-    disabled_rules: Iterable[str] = (),
-) -> tuple[list[Finding], list[str]]:
-    findings: list[Finding] = []
-    errors: list[str] = []
-    files: list[Path] = []
-    patterns = tuple(exclude)
-
-    for raw_path in paths:
-        path = Path(raw_path)
-        if not path.exists():
-            errors.append(f"path not found: {path}")
-        elif path.is_dir():
-            files.extend(
-                candidate
-                for candidate in sorted(path.rglob("*.py"))
-                if not _is_excluded(candidate, patterns)
-            )
-        elif path.suffix == ".py":
-            if not _is_excluded(path, patterns):
-                files.append(path)
-        else:
-            errors.append(f"not a Python file: {path}")
-
-    unique_files: dict[Path, Path] = {}
-    for file_path in files:
-        unique_files.setdefault(file_path.resolve(), file_path)
-    for file_path in unique_files.values():
-        try:
-            findings.extend(analyze_file(file_path, disabled_rules))
-        except RecursionError:
-            errors.append(f"could not analyse {file_path}: expression nesting too deep")
-        except SyntaxError as exc:
-            errors.append(
-                f"syntax error in {file_path}:{exc.lineno}: {exc.msg}"
-            )
-        except (OSError, UnicodeDecodeError) as exc:
-            errors.append(f"could not read {file_path}: {exc}")
-
-    findings.sort(
-        key=lambda item: (item.file, item.line, item.column, item.rule_id)
-    )
-    return findings, errors

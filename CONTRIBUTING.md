@@ -8,9 +8,13 @@ Sourceline has no runtime dependencies. Clone the repository and run the
 tests with the Python version you want to check:
 
 ```bash
-python -m unittest discover -s tests -v
-python -m sourceline_sast sourceline_sast --fail-on high
+make test        # unittest suite
+make lint        # ruff (dev dependency)
+make typecheck   # mypy (dev dependency)
+make selfscan    # Sourceline scanning itself
 ```
+
+Dev tools are optional: `pip install -e ".[dev]"`.
 
 Python 3.11 or newer is required.
 
@@ -29,4 +33,6 @@ Python 3.11 or newer is required.
 - Include tests for new behaviour and bug fixes.
 - Do not add runtime dependencies without discussing it first; the
   zero-dependency design is deliberate.
-- Run the full test suite and the self-scan before opening the pull request.
+- Run the full test suite, lint, typecheck, and the self-scan before
+  opening the pull request. Update `docs/testing.md` numbers when they
+  change; never claim a result that was not observed.

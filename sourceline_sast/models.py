@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
-from typing import Iterable
-
 
 SEVERITY_ORDER = {"low": 1, "medium": 2, "high": 3, "critical": 4}
 ALL_CATEGORIES = frozenset(
@@ -28,18 +27,18 @@ class Taint:
     flow: tuple[str, ...]
     sanitized_for: frozenset[str] = frozenset()
 
-    def merged(self, other: "Taint") -> "Taint":
+    def merged(self, other: Taint) -> Taint:
         sources = tuple(dict.fromkeys((*self.sources, *other.sources)))
         flow = tuple(dict.fromkeys((*self.flow, *other.flow)))[-16:]
         # A combined value is only as clean as its dirtiest part.
         return Taint(sources, flow, self.sanitized_for & other.sanitized_for)
 
-    def with_step(self, step: str) -> "Taint":
+    def with_step(self, step: str) -> Taint:
         if step in self.flow:
             return self
         return Taint(self.sources, (*self.flow, step)[-16:], self.sanitized_for)
 
-    def sanitized(self, categories: Iterable[str]) -> "Taint":
+    def sanitized(self, categories: Iterable[str]) -> Taint:
         return Taint(
             self.sources,
             self.flow,

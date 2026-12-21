@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -167,3 +167,79 @@ REQUEST_SOURCE_ATTRS = {
     "body",
 }
 REQUEST_SOURCE_METHODS = {"get_json", "get_data", "json", "form", "text", "body"}
+
+
+@dataclass(frozen=True)
+class CustomSink:
+    """A project-specific dangerous call declared in configuration."""
+
+    call: str
+    rule_id: str = "SL-CUSTOM-001"
+    title: str = "Custom sink reached by user-controlled data"
+    severity: str = "high"
+    cwe: str = "CWE-20"
+    category: str = "custom"
+    message: str = "User-controlled data reaches a project-defined sink."
+    recommendation: str = "Validate or sanitise the value before this call."
+    argument: int = 0
+
+    def as_rule(self) -> Rule:
+        return Rule(
+            self.rule_id,
+            self.title,
+            self.severity,
+            self.cwe,
+            self.message,
+            self.recommendation,
+        )
+
+
+@dataclass(frozen=True)
+class CustomRules:
+    """Extra sources, sinks, and sanitizers declared by a project.
+
+    Names are dotted call names as written after import-alias resolution,
+    for example ``myapp.auth.current_user_input``. A bare name matches the
+    final component of a call, which is convenient for helpers imported
+    directly into a module.
+    """
+
+    sources: frozenset[str] = frozenset()
+    sinks: tuple[CustomSink, ...] = ()
+    sanitizers: dict[str, frozenset[str]] = field(default_factory=dict)
+
+    def rule_map(self) -> dict[str, Rule]:
+        return {sink.rule_id: sink.as_rule() for sink in self.sinks}
+
+    def fingerprint_data(self) -> dict:
+        return {
+            "sources": sorted(self.sources),
+            "sinks": [
+                {
+                    "call": sink.call,
+                    "rule_id": sink.rule_id,
+                    "severity": sink.severity,
+                    "cwe": sink.cwe,
+                    "category": sink.category,
+                    "argument": sink.argument,
+                }
+                for sink in self.sinks
+            ],
+            "sanitizers": {
+                name: sorted(categories)
+                for name, categories in sorted(self.sanitizers.items())
+            },
+        }
+
+
+def _name_matches(declared: str, dotted: str) -> bool:
+    if not dotted:
+        return False
+    if declared == dotted:
+        return True
+    # A bare declared name matches any call with that final component; a
+    # dotted declared name also matches when the call site used a shorter
+    # imported form, e.g. ``run_query`` for ``myapp.db.run_query``.
+    return dotted.rsplit(".", 1)[-1] == declared.rsplit(".", 1)[-1] and (
+        "." not in declared or "." not in dotted
+    )

@@ -1,9 +1,28 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-21
 
-- Added a localhost-only attack-simulation lab proving that benign XSS,
-  SQL injection, and path-traversal payloads correlate with Sourceline
+Enterprise-hardening release. Test suite grew from 56 to 70 tests.
+
+- Cross-file/interprocedural taint analysis: project-local imports,
+  relative imports, imported classes and methods, and module-level
+  values, resolved by path suffix without executing scanned code.
+- Incremental CI scans: `--changed`, `--changed-since REF`,
+  `--files-from`, a content-addressed cache invalidated by imported
+  module changes, and deterministic parallel scanning with `--jobs`.
+- Custom rules in configuration: project sources, sinks, and
+  sanitizers, plus `.sourcelineignore` with negation.
+- Self-contained HTML report alongside text, JSON, and SARIF.
+- Documented library API (`scan`, `ScanResult`, custom-rule types).
+- Packaging: Dockerfile (non-root), pre-commit hook definition,
+  Makefile, ruff/mypy configuration with clean local runs, `py.typed`.
+- Honest benchmark tool and recorded results; CycloneDX SBOM generator
+  using only the standard library.
+- Documentation: product brief with honest scope comparison,
+  architecture, threat model, CI/Code Scanning guide, custom rules,
+  API, benchmarks, and releasing process.
+- Localhost-only attack-simulation lab proving that benign XSS, SQL
+  injection, and path-traversal payloads correlate with Sourceline
   findings for the same deliberately vulnerable code.
 
 ## 0.1.1 - 2026-12-21

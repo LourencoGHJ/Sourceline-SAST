@@ -1,0 +1,8 @@
+- id: sourceline
+  name: Sourceline SAST
+  description: Static taint tracking for Python web applications
+  entry: sourceline
+  language: python
+  types: [python]
+  pass_filenames: true
+  args: [--fail-on, high]

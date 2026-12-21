@@ -60,7 +60,7 @@ with findings.
 
 ## Recorded result
 
-Recorded locally on 2026-12-21 with Python 3.12.3 and Sourceline 0.1.1.
+Recorded locally on 2026-12-21 with Python 3.12.3 and Sourceline 0.2.0.
 The ephemeral port will differ on every run.
 
 ```text

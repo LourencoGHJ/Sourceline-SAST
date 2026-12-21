@@ -6,10 +6,13 @@ through Python web code and reports where it reaches a dangerous operation:
 a SQL query, a shell command, an HTML response, an outbound request, a file
 path, a deserialiser, and more.
 
-It is built for developers who want a fast, understandable security check in
-CI without adding another dependency tree to audit. Sourceline itself has
-**zero runtime dependencies** and runs on Python 3.11+ using only the
-standard library.
+It is built for small and medium Python teams who want a fast,
+understandable security check in CI and pre-commit without adopting a
+large platform or auditing another dependency tree. Sourceline itself
+has **zero runtime dependencies** and runs on Python 3.11+ using only
+the standard library. The product brief — including an honest scope
+comparison with large SAST platforms — is in
+[docs/product.md](docs/product.md).
 
 ## Why taint tracking?
 
@@ -23,10 +26,27 @@ cursor.execute("SELECT * FROM users WHERE id = ?", (request.args["id"],))
 Sourceline parses the abstract syntax tree, marks values that come from
 request data, `input()`, environment variables, `sys.argv`, and standard
 input, then propagates that taint through assignments, string formatting,
-containers, attribute storage, comprehensions, and calls to functions defined
-in the same file. Sanitisation is contextual: `html.escape()` makes a value
-safe for HTML output, not for a SQL query, and Sourceline keeps that
-distinction.
+containers, attribute storage, comprehensions, helper functions, methods,
+and other modules in the same project. Sanitisation is contextual:
+`html.escape()` makes a value safe for HTML output, not for a SQL query,
+and Sourceline keeps that distinction.
+
+## Features
+
+- **Cross-file taint tracking** through project-local imports, relative
+  imports, imported classes and their methods, and module-level values.
+- **Incremental CI scans**: `--changed` / `--changed-since REF` for pull
+  requests, a content-addressed `--cache`, and deterministic parallel
+  scanning with `--jobs`.
+- **Custom rules** declared in configuration — project sources, sinks,
+  and sanitizers — plus `.sourcelineignore`, baselines, and inline
+  suppressions. See [docs/custom-rules.md](docs/custom-rules.md).
+- **Reports** as text, JSON, SARIF 2.1.0 (GitHub Code Scanning), and a
+  self-contained HTML file. See [docs/ci.md](docs/ci.md).
+- **Library API** for embedding in other tooling; see
+  [docs/api.md](docs/api.md).
+- **Packaging**: pip, Docker image, pre-commit hook, Makefile targets
+  for tests/lint/typecheck/benchmark/SBOM.
 
 ## Quick start
 
@@ -110,43 +130,57 @@ sourceline src --write-baseline baseline.json
 sourceline src --baseline baseline.json
 ```
 
-Reports are available as text, JSON, and SARIF 2.1.0. Configuration lives in
-`sourceline.toml` or `[tool.sourceline]` in `pyproject.toml`; see
+Reports are available as text, JSON, SARIF 2.1.0, and HTML. Configuration
+lives in `sourceline.toml` or `[tool.sourceline]` in `pyproject.toml`; see
 [docs/configuration.md](docs/configuration.md) for exclusions, disabled
-rules, baselines, and inline suppressions.
+rules, baselines, and inline suppressions, and [docs/ci.md](docs/ci.md)
+for GitHub Actions, Code Scanning, pre-commit, and Docker wiring.
+
+```bash
+# Pull-request scan: changed files only, cached, parallel
+sourceline --changed-since origin/main --cache --jobs 0 --fail-on high
+
+# HTML report for humans
+sourceline src --format html --output report.html
+```
 
 ## Architecture
 
 ```text
 sourceline_sast/
 ├── models.py      Taint values, findings, severity ordering
-├── rules.py       Rule metadata, sources, contextual sanitizers
-├── analyzer.py    AST walker, taint propagation, sink checks
+├── rules.py       Rule metadata, sources, sanitizers, custom-rule types
+├── analyzer.py    Per-file AST walker, taint propagation, sink checks
+├── scanner.py     Module index, cross-file resolution, cache, parallel
+│                  execution, git diff mode, .sourcelineignore
 ├── config.py      TOML/JSON configuration and discovery
 ├── baseline.py    Accepted-findings baseline files
-├── reporters.py   Text, JSON, and SARIF output
+├── reporters.py   Text, JSON, SARIF, and HTML output
 └── cli.py         Argument parsing and exit-code policy
 ```
 
-The analyser is a single pass over each file's AST with a small amount of
-interprocedural analysis for functions defined in the same file: tainted
-arguments are followed into the callee, and tainted return values flow back
-to the caller.
+Tainted arguments are followed into callees — local helpers, methods,
+and functions in other project modules — and tainted return values flow
+back to the caller. The full design, threat model, and measured
+benchmarks are documented in [docs/architecture.md](docs/architecture.md),
+[docs/threat-model.md](docs/threat-model.md), and
+[docs/benchmarks.md](docs/benchmarks.md).
 
 ## Limitations
 
 Sourceline is deliberately honest about what it does not do:
 
-- Analysis is per file. Taint does not cross module boundaries, so a helper
-  in another module that returns user input will not be recognised as a
-  source.
+- Cross-file analysis follows project-local imports resolved by path
+  suffix. Imports through installed packages or dynamic import machinery
+  may not resolve, and Python is the only language analysed — no
+  bytecode, templates, or other languages.
 - Dynamic Python — `getattr`, metaclasses, monkey-patching, values flowing
   through databases or caches — can hide both sources and sinks.
 - Sanitizer recognition covers common libraries (`html.escape`,
   `markupsafe`, `bleach`, `shlex.quote`, numeric conversion, allowlist
-  guards, including named constant allowlists with an early return).
-  Custom validation functions are treated as ordinary calls, so expect to
-  suppress or baseline those findings after review.
+  guards). Custom validation functions must be declared in configuration
+  (see [docs/custom-rules.md](docs/custom-rules.md)) or their findings
+  suppressed after review.
 - Pattern rules such as insecure randomness and hardcoded secrets are
   heuristics. They are tuned to be useful, not infallible.
 - A clean Sourceline report is not proof that an application is secure. It
@@ -179,12 +213,23 @@ python examples/lab/run_simulation.py
 
 ![Sourceline local attack simulation](docs/assets/attack-simulation.svg)
 
+## Documentation
+
+- [Product brief](docs/product.md) — audience, honest scope, licensing,
+  enterprise roadmap (future items marked as future).
+- [Architecture](docs/architecture.md) ·
+  [Threat model](docs/threat-model.md) ·
+  [Benchmarks](docs/benchmarks.md) · [Testing](docs/testing.md)
+- [CI integration](docs/ci.md) · [Configuration](docs/configuration.md) ·
+  [Custom rules](docs/custom-rules.md) · [Library API](docs/api.md) ·
+  [Releasing](docs/releasing.md)
+
 ## Roadmap
 
-- Cross-module taint summaries for project-local imports.
-- More framework sources and sinks (FastAPI, Starlette, SQLAlchemy ORM).
-- Rule packs that can be enabled per project.
-- A pre-commit hook definition.
+Future work, not current features: more framework sources and sinks
+(FastAPI, Starlette, SQLAlchemy ORM), rule packs, additional languages,
+a hosted dashboard with SSO/RBAC, and signed releases. See
+[docs/product.md](docs/product.md) for the full enterprise roadmap.
 
 ## Contributing
 
