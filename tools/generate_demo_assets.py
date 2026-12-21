@@ -48,7 +48,7 @@ def render_svg(title: str, lines: list[str]) -> str:
             colour = "#7ee787"
         elif "[CRITICAL]" in line or "[HIGH]" in line:
             colour = "#ff7b72"
-        elif line.startswith("Summary:") or line.startswith("OK"):
+        elif line.startswith(("Summary:", "OK", "Result:", "[SUCCESS]")):
             colour = "#79c0ff"
         elif line.startswith("..."):
             colour = "#8b949e"
@@ -147,12 +147,23 @@ def rules_and_sarif_capture() -> str:
     return render_svg("Sourceline — rules and SARIF", lines)
 
 
+def attack_simulation_capture() -> str:
+    result = run([sys.executable, "examples/lab/run_simulation.py"])
+    lines = [
+        "$ python examples/lab/run_simulation.py",
+        *result.stdout.strip().splitlines(),
+        f"exit code: {result.returncode}",
+    ]
+    return render_svg("Sourceline — local attack simulation", lines)
+
+
 def main() -> int:
     ASSETS.mkdir(parents=True, exist_ok=True)
     captures = {
         "vulnerable-scan.svg": vulnerable_capture(),
         "safe-and-tests.svg": safe_and_tests_capture(),
         "rules-and-sarif.svg": rules_and_sarif_capture(),
+        "attack-simulation.svg": attack_simulation_capture(),
     }
     for name, svg in captures.items():
         (ASSETS / name).write_text(svg, encoding="utf-8")

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="604" viewBox="0 0 1180 604" role="img" aria-label="Sourceline — local attack simulation">
+  <rect width="1180" height="604" rx="14" fill="#0d1117"/>
+  <rect width="1180" height="48" rx="14" fill="#161b22"/>
+  <circle cx="28" cy="24" r="7" fill="#ff5f57"/>
+  <circle cx="52" cy="24" r="7" fill="#febc2e"/>
+  <circle cx="76" cy="24" r="7" fill="#28c840"/>
+  <text x="104" y="30" fill="#c9d1d9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15">Sourceline — local attack simulation</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
+    <text x="28" y="82" fill="#7ee787">$ python examples/lab/run_simulation.py</text>
+<text x="28" y="104" fill="#d6deeb">Sourceline local attack simulation</text>
+<text x="28" y="126" fill="#d6deeb">Target: http://127.0.0.1:39885 (loopback only, ephemeral port)</text>
+<text x="28" y="148" fill="#d6deeb">Controls: wrong password denied=True, public file served=True</text>
+<text x="28" y="170" fill="#d6deeb"></text>
+<text x="28" y="192" fill="#79c0ff">[SUCCESS] Reflected XSS</text>
+<text x="28" y="214" fill="#d6deeb">  payload: &lt;script&gt;window.__sourceline_lab_xss=1&lt;/script&gt;</text>
+<text x="28" y="236" fill="#d6deeb">  evidence: script marker reflected unescaped in HTML</text>
+<text x="28" y="258" fill="#d6deeb">  Sourceline: SL-XSS-001 CWE-79 examples/lab/app.py:47 sink=return response</text>
+<text x="28" y="280" fill="#d6deeb">  correlated: True</text>
+<text x="28" y="302" fill="#79c0ff">[SUCCESS] SQL injection login bypass</text>
+<text x="28" y="324" fill="#d6deeb">  payload: admin&#x27; --</text>
+<text x="28" y="346" fill="#d6deeb">  evidence: wrong password accepted after SQL comment payload</text>
+<text x="28" y="368" fill="#d6deeb">  Sourceline: SL-SQL-001 CWE-89 examples/lab/app.py:68 sink=execute()</text>
+<text x="28" y="390" fill="#d6deeb">  correlated: True</text>
+<text x="28" y="412" fill="#79c0ff">[SUCCESS] Path traversal</text>
+<text x="28" y="434" fill="#d6deeb">  payload: ../secret.txt</text>
+<text x="28" y="456" fill="#d6deeb">  evidence: fictional lab secret read outside public/</text>
+<text x="28" y="478" fill="#d6deeb">  Sourceline: SL-PATH-001 CWE-22 examples/lab/app.py:80 sink=open()</text>
+<text x="28" y="500" fill="#d6deeb">  correlated: True</text>
+<text x="28" y="522" fill="#d6deeb"></text>
+<text x="28" y="544" fill="#79c0ff">Result: 3/3 local attacks correlated with Sourceline findings</text>
+<text x="28" y="566" fill="#d6deeb">exit code: 0</text>
+  </g>
+</svg>

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Added a localhost-only attack-simulation lab proving that benign XSS,
+  SQL injection, and path-traversal payloads correlate with Sourceline
+  findings for the same deliberately vulnerable code.
+
 ## 0.1.1 - 2026-12-21
 
 Adversarial QA pass with realistic Flask and Django fixtures.

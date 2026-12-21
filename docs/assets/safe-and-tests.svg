@@ -12,7 +12,7 @@
 <text x="28" y="148" fill="#d6deeb">exit code: 0</text>
 <text x="28" y="170" fill="#d6deeb"></text>
 <text x="28" y="192" fill="#7ee787">$ python -m unittest discover -s tests -q</text>
-<text x="28" y="214" fill="#d6deeb">Ran 51 tests in 0.262s</text>
+<text x="28" y="214" fill="#d6deeb">Ran 56 tests in 1.498s</text>
 <text x="28" y="236" fill="#79c0ff">OK</text>
 <text x="28" y="258" fill="#d6deeb">exit code: 0</text>
   </g>

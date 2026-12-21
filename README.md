@@ -164,6 +164,21 @@ reproduction commands are in [docs/testing.md](docs/testing.md).
 
 ![Sourceline rules and SARIF summary](docs/assets/rules-and-sarif.svg)
 
+### Local attack simulation
+
+A deliberately vulnerable standard-library lab app runs only on localhost.
+Benign proof payloads for reflected XSS, SQL injection, and path traversal
+are sent to that local app, then correlated with the Sourceline findings
+for the same code. This proves static detection of the exploited lab
+vulnerabilities; it is not DAST and no external site is attacked. See
+[docs/attack-simulation.md](docs/attack-simulation.md).
+
+```bash
+python examples/lab/run_simulation.py
+```
+
+![Sourceline local attack simulation](docs/assets/attack-simulation.svg)
+
 ## Roadmap
 
 - Cross-module taint summaries for project-local imports.
