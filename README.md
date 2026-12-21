@@ -1,179 +1,171 @@
-# IceBreaker Rebuilt
+# Sourceline SAST
 
-SAST para Python, original e executável, com análise AST e *taint tracking*
-básico mas real. Não tem dependências externas: usa apenas a biblioteca
-padrão do Python 3.10+.
+[![CI](https://github.com/LourencoGHJ/icebreaker-rebuil/actions/workflows/ci.yml/badge.svg)](https://github.com/LourencoGHJ/icebreaker-rebuil/actions/workflows/ci.yml)
 
-> **Atribuição do conceito:** projeto inspirado no conceito do
-> [Cosm/IceBreaker](https://github.com/Cosm-gedenke/IceBreaker). Esta é uma
-> implementação nova, escrita de raiz; não reutiliza código desse projeto.
+Sourceline is a static analysis tool that follows user-controlled data
+through Python web code and reports where it reaches a dangerous operation:
+a SQL query, a shell command, an HTML response, an outbound request, a file
+path, a deserialiser, and more.
 
-## O que deteta
+It is built for developers who want a fast, understandable security check in
+CI without adding another dependency tree to audit. Sourceline itself has
+**zero runtime dependencies** and runs on Python 3.11+ using only the
+standard library.
 
-O analisador segue dados controlados pelo utilizador desde a fonte até ao
-*sink*, através de atribuições, concatenação, f-strings e chamadas de função.
+## Why taint tracking?
 
-### Fontes reconhecidas
+Pattern matching alone cannot tell these two lines apart:
 
-- `input()`
-- `request.args`, `request.form`, `request.json`, `request.headers`,
-  `request.cookies` (e também `values`, `files`, `data`, `get_json()`)
-- `os.environ`
-- `sys.argv`
-
-### Sinks e regras
-
-| Regra | Problema | Severidade | CWE |
-|---|---|---|---|
-| `IB-SQL-001` | SQL injection em `execute`/`executemany`/`raw` | high | CWE-89 |
-| `IB-XSS-001` | XSS via `mark_safe`/`Markup`/`Response` | high | CWE-79 |
-| `IB-CMD-001` | Command injection em `os.system`/`subprocess(..., shell=True)` | critical | CWE-78 |
-| `IB-CODE-001` | `eval`/`exec` com dados do utilizador | critical | CWE-95 |
-| `IB-DESER-001` | `pickle.loads`/`load` com dados do utilizador | critical | CWE-502 |
-| `IB-DESER-002` | `yaml.load` sem `SafeLoader` / `yaml.unsafe_load` | critical | CWE-502 |
-| `IB-PATH-001` | Path traversal em `open` | high | CWE-22 |
-
-### Sanitizadores reconhecidos
-
-A sanitização é contextual: escapar HTML não torna um valor seguro para SQL.
-
-- XSS: `html.escape`, `markupsafe.escape`, `bleach.clean`
-- Command injection: `shlex.quote`
-- Path traversal: `os.path.basename`, `Path(...).name`
-- Conversão numérica: `int`, `float`, `Decimal`
-- SQL: queries parametrizadas, por exemplo
-  `cursor.execute("... WHERE id = ?", (user_id,))`
-- YAML: `yaml.safe_load` ou `Loader=SafeLoader`
-- Subprocess sem shell: `subprocess.run(["echo", value])`
-
-## Instalação
-
-Não é preciso instalar dependências. Basta Python 3.10 ou superior.
-
-```bash
-cd icebreaker-rebuilt
-python3 -m icebreaker_rebuilt --help
+```python
+cursor.execute(f"SELECT * FROM users WHERE id = {request.args['id']}")
+cursor.execute("SELECT * FROM users WHERE id = ?", (request.args["id"],))
 ```
 
-Opcionalmente, pode instalar em modo editável:
+Sourceline parses the abstract syntax tree, marks values that come from
+request data, `input()`, environment variables, `sys.argv`, and standard
+input, then propagates that taint through assignments, string formatting,
+containers, attribute storage, comprehensions, and calls to functions defined
+in the same file. Sanitisation is contextual: `html.escape()` makes a value
+safe for HTML output, not for a SQL query, and Sourceline keeps that
+distinction.
+
+## Quick start
+
+Install from a checkout:
 
 ```bash
-python3 -m pip install -e .
-icebreaker-rebuilt --help
+git clone https://github.com/LourencoGHJ/icebreaker-rebuil.git
+cd icebreaker-rebuil
+pip install .
+sourceline path/to/your/app
 ```
 
-## Uso
-
-Analisar um ficheiro:
+Or run it without installing:
 
 ```bash
-python3 -m icebreaker_rebuilt examples/vulnerable.py
+python -m sourceline_sast path/to/your/app
 ```
 
-Analisar um diretório inteiro, recursivamente:
+Try it on the bundled examples:
 
 ```bash
-python3 -m icebreaker_rebuilt caminho/do/projeto
+sourceline examples/vulnerable.py   # 15 findings, exit code 1
+sourceline examples/safe.py         # no findings, exit code 0
 ```
 
-Saída JSON para integração com outras ferramentas:
-
-```bash
-python3 -m icebreaker_rebuilt caminho/do/projeto --format json
-```
-
-Controlar severidade e comportamento em CI:
-
-```bash
-python3 -m icebreaker_rebuilt . --min-severity high --fail-on high
-```
-
-### Exit codes
-
-| Código | Significado |
-|---|---|
-| `0` | Sem findings na severidade de falha configurada |
-| `1` | Findings encontrados na severidade de falha ou acima |
-| `2` | Erro de leitura, caminho inexistente ou erro de sintaxe |
-
-Por predefinição, `--fail-on high`: findings `high` ou `critical` fazem a
-CLI terminar com código `1`, o que permite usá-la como gate em CI.
-
-## Exemplos
-
-- [`examples/vulnerable.py`](examples/vulnerable.py): exemplo deliberadamente
-  vulnerável, com vários fluxos fonte -> sink.
-- [`examples/safe.py`](examples/safe.py): versão segura correspondente, com
-  parametrização SQL, escape HTML, `basename`, subprocess sem shell e
-  `yaml.safe_load`.
-
-```bash
-python3 -m icebreaker_rebuilt examples/vulnerable.py
-python3 -m icebreaker_rebuilt examples/safe.py
-```
-
-## Testes
-
-```bash
-python3 -m unittest discover -s tests -v
-```
-
-## Arquitetura
+## Example output
 
 ```text
-icebreaker_rebuilt/
-├── __init__.py      # API pública e versão
-├── __main__.py      # python -m icebreaker_rebuilt
-├── analyzer.py      # AST, taint tracking, regras e findings
-└── cli.py           # argumentos, saída texto/JSON e exit codes
-examples/            # código vulnerável e seguro para demonstração
-tests/               # testes automatizados com unittest
+examples/vulnerable.py:23:5 [HIGH] SL-SQL-001 Possible SQL injection (CWE-89)
+  cursor.execute(query)
+  Sink: execute()
+  Sources: request.args
+  Flow:
+    -> source: request.args (line 21)
+    -> propagation: user_id (line 21)
+    -> propagation: query (line 22)
+    -> sink: execute() (line 23)
+  Problem: User-controlled data reaches a SQL query without parameterisation.
+  Fix: Use placeholders and pass values as separate parameters.
+  Fingerprint: a848c14dc85118e4bd10be4c
 ```
 
-O fluxo de análise é:
+Every finding shows the source, the propagation path, and the sink, so you
+can judge the report instead of trusting a bare rule name.
 
-1. Parse do ficheiro com `ast.parse`.
-2. Recolha de imports/aliases e funções locais.
-3. Avaliação de expressões com um modelo de taint que guarda fontes, fluxo
-   de propagação e categorias sanitizadas.
-4. Processamento de atribuições e estruturas de controlo (`if`, ciclos,
-   `with`, `try`, `match`), com fusão de ambientes nos ramos.
-5. Verificação de sinks em cada chamada, com deduplicação de findings.
-6. Análise simples de chamadas a funções locais: se um argumento contaminado
-   entra numa função do mesmo ficheiro, o corpo é analisado com esse
-   parâmetro contaminado.
+## Rules
 
-Cada finding inclui regra, título, severidade, CWE, ficheiro, linha, coluna,
-sink, fontes, fluxo fonte -> sink, explicação e recomendação de correção.
+| Rule | Severity | Detects |
+| --- | --- | --- |
+| `SL-SQL-001` | high | SQL injection through string-built queries |
+| `SL-XSS-001` | high | Unescaped data marked as safe HTML or returned directly |
+| `SL-CMD-001` | critical | Shell command injection |
+| `SL-CODE-001` | critical | `eval` / `exec` / `compile` on user input |
+| `SL-SSRF-001` | high | Server requests to user-controlled URLs |
+| `SL-PATH-001` | high | Path traversal through user-controlled paths |
+| `SL-DESER-001` | critical | Pickle and similar unsafe deserialisation |
+| `SL-DESER-002` | critical | `yaml.load` without `SafeLoader` |
+| `SL-XXE-001` | high | XML parsing without a hardened parser |
+| `SL-CRYPTO-001` | medium | MD5, SHA-1, DES, ARC2, ARC4 |
+| `SL-CRYPTO-002` | medium | Predictable `random` module values |
+| `SL-SECRET-001` | high | Hardcoded credentials (redacted in reports) |
+| `SL-DEBUG-001` | high | Flask debug mode |
+| `SL-TLS-001` | high | Disabled TLS certificate verification |
 
-## Limitações honestas
+Run `sourceline --list-rules` for the same list from the CLI.
 
-Isto é um SAST educacional/de portfólio, não um substituto de ferramentas
-maduras como CodeQL, Semgrep ou Bandit. Limitações conhecidas:
+## CI usage
 
-- Análise principalmente intraprocedural e dentro de um único ficheiro;
-  não segue fluxos entre módulos.
-- Não modela atributos de objetos, dicionários mutáveis, bases de dados,
-  filas, ficheiros intermédios nem estado global entre pedidos.
-- A propagação por chamadas desconhecidas é conservadora: assume que
-  argumentos contaminados contaminam o retorno. Isto pode gerar falsos
-  positivos.
-- Sanitizadores personalizados não são reconhecidos automaticamente.
-- Não faz análise de tipos, aliasing preciso, nem execução simbólica.
-- Frameworks com convenções próprias podem exigir regras adicionais.
-- Um resultado sem findings não prova que o código é seguro.
+Exit codes are designed for pipelines:
+
+- `0` — no finding at or above the `--fail-on` severity;
+- `1` — findings at or above the threshold;
+- `2` — the scan itself failed (missing path, syntax error, bad config).
+
+```bash
+# Fail the build on high or critical findings, emit SARIF for code scanning
+sourceline src --format sarif --output sourceline.sarif --fail-on high
+
+# Adopt Sourceline on an existing codebase without fixing everything at once
+sourceline src --write-baseline baseline.json
+sourceline src --baseline baseline.json
+```
+
+Reports are available as text, JSON, and SARIF 2.1.0. Configuration lives in
+`sourceline.toml` or `[tool.sourceline]` in `pyproject.toml`; see
+[docs/configuration.md](docs/configuration.md) for exclusions, disabled
+rules, baselines, and inline suppressions.
+
+## Architecture
+
+```text
+sourceline_sast/
+├── models.py      Taint values, findings, severity ordering
+├── rules.py       Rule metadata, sources, contextual sanitizers
+├── analyzer.py    AST walker, taint propagation, sink checks
+├── config.py      TOML/JSON configuration and discovery
+├── baseline.py    Accepted-findings baseline files
+├── reporters.py   Text, JSON, and SARIF output
+└── cli.py         Argument parsing and exit-code policy
+```
+
+The analyser is a single pass over each file's AST with a small amount of
+interprocedural analysis for functions defined in the same file: tainted
+arguments are followed into the callee, and tainted return values flow back
+to the caller.
+
+## Limitations
+
+Sourceline is deliberately honest about what it does not do:
+
+- Analysis is per file. Taint does not cross module boundaries, so a helper
+  in another module that returns user input will not be recognised as a
+  source.
+- Dynamic Python — `getattr`, metaclasses, monkey-patching, values flowing
+  through databases or caches — can hide both sources and sinks.
+- Sanitizer recognition covers common libraries (`html.escape`,
+  `markupsafe`, `bleach`, `shlex.quote`, numeric conversion, allowlist
+  guards). Custom validation functions are treated as ordinary calls, so
+  expect to suppress or baseline those findings after review.
+- Pattern rules such as insecure randomness and hardcoded secrets are
+  heuristics. They are tuned to be useful, not infallible.
+- A clean Sourceline report is not proof that an application is secure. It
+  is one layer, next to dependency scanning, tests, and code review.
 
 ## Roadmap
 
-- Regras configuráveis em YAML/JSON e sanitizadores personalizados.
-- Supressões por comentário com justificação obrigatória.
-- Saída SARIF para GitHub Code Scanning.
-- Análise entre módulos e resumos de funções importadas.
-- Mais sinks: SSRF, redirects abertos, templates inseguros, LDAP injection,
-  NoSQL injection e segredos hardcoded.
-- Benchmark com casos vulneráveis/seguros e medição de falsos positivos.
-- Modo incremental para CI e cache por hash de ficheiro.
+- Cross-module taint summaries for project-local imports.
+- More framework sources and sinks (FastAPI, Starlette, SQLAlchemy ORM).
+- Rule packs that can be enabled per project.
+- A pre-commit hook definition.
 
-## Licença
+## Contributing
 
-MIT. Ver [`LICENSE`](LICENSE).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Bug reports with a minimal
+reproducing file are especially welcome; false negatives count.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+Built by [Guilherme Lourenço](https://github.com/LourencoGHJ).

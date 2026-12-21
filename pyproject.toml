@@ -1,18 +1,33 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "icebreaker-rebuilt"
+name = "sourceline-sast"
 version = "0.1.0"
-description = "SAST Python original com AST e taint tracking básico"
+description = "Static taint tracking for Python web applications"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "MIT" }
+authors = [{ name = "Guilherme Lourenço" }]
+keywords = ["sast", "security", "static-analysis", "taint-tracking", "python"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+    "Topic :: Software Development :: Quality Assurance",
+]
 dependencies = []
 
 [project.scripts]
-icebreaker-rebuilt = "icebreaker_rebuilt.cli:main"
+sourceline = "sourceline_sast.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["icebreaker_rebuilt*"]
+include = ["sourceline_sast*"]
+
+[tool.sourceline]
+min_severity = "low"
+fail_on = "high"
