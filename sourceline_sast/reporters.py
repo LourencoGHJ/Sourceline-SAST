@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import csv
 import html
+import io
 import json
 from collections import Counter
 from collections.abc import Iterable
+from xml.sax.saxutils import escape as xml_escape
 
 from . import __version__
 from .models import Finding
-from .rules import RULES
+from .rules import OWASP_TOP_10, RULES
 
 SEVERITIES = ("critical", "high", "medium", "low")
 SARIF_LEVELS = {
@@ -18,11 +21,38 @@ SARIF_LEVELS = {
 }
 
 
+def owasp_coverage(findings: Iterable[Finding]) -> list[dict]:
+    """Per-category OWASP Top 10 (2021) rule and finding counts.
+
+    Categories with no mapped rule are reported as uncovered rather than
+    silently omitted, so the limits of the rule set stay visible.
+    """
+    findings = list(findings)
+    rows = []
+    for category, title in OWASP_TOP_10.items():
+        rules = [rule for rule in RULES.values() if rule.owasp == category]
+        rows.append(
+            {
+                "category": category,
+                "title": title,
+                "rules": len(rules),
+                "rule_ids": sorted(rule.rule_id for rule in rules),
+                "findings": sum(1 for f in findings if f.owasp == category),
+                "covered": bool(rules),
+            }
+        )
+    return rows
+
+
 def _summary(findings: list[Finding], errors: list[str], suppressed: int) -> dict:
     counts = Counter(finding.severity for finding in findings)
+    owasp_counts = Counter(finding.owasp for finding in findings if finding.owasp)
     return {
         "total": len(findings),
         "by_severity": {name: counts.get(name, 0) for name in SEVERITIES},
+        "by_owasp": {
+            category: owasp_counts.get(category, 0) for category in OWASP_TOP_10
+        },
         "suppressed": suppressed,
         "errors": len(errors),
     }
@@ -42,7 +72,9 @@ def render_text(
         lines.append(
             f"{finding.file}:{finding.line}:{finding.column} "
             f"[{finding.severity.upper()}] {finding.rule_id} "
-            f"{finding.title} ({finding.cwe})"
+            f"{finding.title} ({finding.cwe}"
+            + (f", OWASP {finding.owasp}" if finding.owasp else "")
+            + ")"
         )
         if finding.snippet:
             lines.append(f"  {finding.snippet}")
@@ -78,6 +110,7 @@ def render_json(
         "tool": "sourceline-sast",
         "version": __version__,
         "summary": _summary(findings, errors, suppressed),
+        "owasp_coverage": owasp_coverage(findings),
         "findings": [finding.to_dict() for finding in findings],
         "errors": errors,
     }
@@ -103,7 +136,13 @@ def render_sarif(
                 "shortDescription": {"text": rule.title},
                 "fullDescription": {"text": rule.message},
                 "help": {"text": rule.recommendation},
-                "properties": {"cwe": rule.cwe, "severity": rule.severity},
+                "properties": {
+                    "cwe": rule.cwe,
+                    "severity": rule.severity,
+                    "owasp": rule.owasp,
+                    "tags": ["security", rule.cwe]
+                    + ([f"owasp/{rule.owasp}"] if rule.owasp else []),
+                },
             }
         )
 
@@ -137,7 +176,9 @@ def render_sarif(
                 "properties": {
                     "cwe": finding.cwe,
                     "severity": finding.severity,
+                    "owasp": finding.owasp,
                     "flow": list(finding.flow),
+                    "fix": finding.fix,
                 },
             }
         )
@@ -203,7 +244,9 @@ def render_html(
             f'{_SEVERITY_COLOURS[finding.severity]}">'
             f"{esc(finding.severity.upper())}</span> "
             f"{esc(finding.rule_id)} {esc(finding.title)} "
-            f"<small>({esc(finding.cwe)})</small></h3>"
+            f"<small>({esc(finding.cwe)}"
+            + (f", OWASP {esc(finding.owasp)}" if finding.owasp else "")
+            + ")</small></h3>"
             f'<p class="location">{esc(finding.file)}:{finding.line}:'
             f"{finding.column} &middot; sink {esc(finding.sink)}</p>"
             f"<pre>{esc(finding.snippet)}</pre>"
@@ -248,3 +291,92 @@ pre {{ background: #f6f6f6; padding: .75rem; overflow-x: auto; border-radius: .2
 {body}
 </body>
 </html>"""
+
+
+def render_csv(
+    findings: Iterable[Finding],
+    errors: Iterable[str] = (),
+    suppressed: int = 0,
+) -> str:
+    """Flat CSV for spreadsheets and ticketing imports."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(
+        [
+            "rule_id", "severity", "cwe", "owasp", "file", "line", "column",
+            "sink", "sources", "title", "message", "recommendation",
+            "autofixable", "fingerprint",
+        ]
+    )
+    for finding in findings:
+        writer.writerow(
+            [
+                finding.rule_id, finding.severity, finding.cwe, finding.owasp,
+                finding.file, finding.line, finding.column, finding.sink,
+                "; ".join(finding.sources), finding.title, finding.message,
+                finding.recommendation, str(finding.fix["autofixable"]).lower(),
+                finding.fingerprint,
+            ]
+        )
+    return buffer.getvalue().rstrip("\n")
+
+
+def render_junit(
+    findings: Iterable[Finding],
+    errors: Iterable[str] = (),
+    suppressed: int = 0,
+) -> str:
+    """JUnit XML so CI systems can surface findings as test failures."""
+    findings = list(findings)
+    errors = list(errors)
+    cases = []
+    for finding in findings:
+        name = xml_escape(
+            f"{finding.rule_id} {finding.file}:{finding.line}", {'"': "&quot;"}
+        )
+        classname = xml_escape(finding.rule_id, {'"': "&quot;"})
+        message = xml_escape(
+            f"[{finding.severity}] {finding.title} ({finding.cwe})",
+            {'"': "&quot;"},
+        )
+        body = xml_escape(
+            f"{finding.message}\nSink: {finding.sink}\n"
+            f"Sources: {', '.join(finding.sources)}\n"
+            f"Fix: {finding.recommendation}\n"
+            f"Fingerprint: {finding.fingerprint}"
+        )
+        cases.append(
+            f'  <testcase classname="{classname}" name="{name}">\n'
+            f'    <failure message="{message}">{body}</failure>\n'
+            "  </testcase>"
+        )
+    for error in errors:
+        cases.append(
+            '  <testcase classname="sourceline" name="scan error">\n'
+            f'    <error message="{xml_escape(error, {chr(34): "&quot;"})}"/>\n'
+            "  </testcase>"
+        )
+    if not cases:
+        cases.append('  <testcase classname="sourceline" name="no findings"/>')
+    total = len(findings) + len(errors) or 1
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<testsuite name="sourceline-sast" tests="{total}" '
+        f'failures="{len(findings)}" errors="{len(errors)}" '
+        f'skipped="{suppressed}">\n'
+        + "\n".join(cases)
+        + "\n</testsuite>"
+    )
+
+
+def render_owasp_coverage(findings: Iterable[Finding]) -> str:
+    lines = ["OWASP Top 10 (2021) coverage", ""]
+    for row in owasp_coverage(findings):
+        status = f"{row['rules']} rule(s)" if row["covered"] else "not covered"
+        lines.append(
+            f"{row['category']:<10} {row['title']:<48} "
+            f"{status:<14} findings={row['findings']}"
+        )
+        if row["rule_ids"]:
+            lines.append(f"           {', '.join(row['rule_ids'])}")
+    return "\n".join(lines)

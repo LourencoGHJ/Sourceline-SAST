@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.3.0 - 2026-12-21
+
+Rule, reporting, and workflow expansion. Test suite grew from 70 to 90
+tests; measured line coverage of the package is 92.5% (3076/3326,
+stdlib `sys.monitoring` via `tools/coverage.py`).
+
+- Eight new rules (22 total): JWT `alg=none`/verification disabled,
+  CORS wildcard origin with credentials (Flask-CORS, Starlette
+  middleware, Django settings pair), cookies missing
+  HttpOnly/Secure/SameSite, Django `DEBUG=True`/`ALLOWED_HOSTS=['*']`,
+  weak Flask `SECRET_KEY`, high-entropy secret literals (redacted,
+  digests/UUIDs excluded), and offline dependency hygiene for
+  `requirements*.txt`/`pyproject.toml` — unpinned dependencies and
+  plain-HTTP indexes/URLs. No CVE database is claimed.
+- Every rule maps to an OWASP Top 10 (2021) category; JSON/SARIF/text/
+  HTML/CSV carry the mapping and `--owasp-coverage` reports covered
+  and uncovered categories (A04/A09 have no rules).
+- CSV and JUnit XML reports alongside text/JSON/SARIF/HTML.
+- Quality-gate profiles `--profile ci|owasp|strict` with severity
+  budgets, also settable in configuration.
+- Structured fix suggestions on every finding, plus safe autofixes
+  for trivial patterns only (`yaml.load`→`safe_load`, `verify=False`,
+  `debug=True`, missing cookie flags). `--fix` is a dry-run diff;
+  `--fix --write` applies. Non-trivial fixes stay human decisions.
+- JSONL scan history (`--record-history`) and fingerprint-based
+  comparison of the last two runs (`--compare-history`).
+- Reusable composite GitHub Action (`action.yml`) with SARIF upload
+  and problem matcher; VS Code task with the same matcher pattern.
+
 ## 0.2.0 - 2026-12-21
 
 Enterprise-hardening release. Test suite grew from 56 to 70 tests.

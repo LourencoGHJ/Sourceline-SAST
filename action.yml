@@ -1,0 +1,95 @@
+name: Sourceline SAST
+description: >-
+  Static taint tracking for Python web code. Zero runtime dependencies,
+  SARIF for GitHub Code Scanning, quality-gate profiles, and incremental
+  pull-request scans.
+author: Guilherme Lourenço
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  paths:
+    description: Files or directories to scan (space-separated).
+    required: false
+    default: .
+  profile:
+    description: Quality-gate profile (ci, owasp, or strict). Empty disables the gate.
+    required: false
+    default: ci
+  fail-on:
+    description: Minimum severity that fails the step (low, medium, high, critical, never).
+    required: false
+    default: high
+  format:
+    description: Report format (text, json, sarif, html, csv, junit).
+    required: false
+    default: sarif
+  output:
+    description: Report file to write.
+    required: false
+    default: sourceline.sarif
+  changed-since:
+    description: >-
+      When set (for example origin/main), scan only files changed since
+      this git ref instead of the full paths. Requires a full-history
+      checkout (fetch-depth: 0).
+    required: false
+    default: ""
+  python-version:
+    description: Python version used to run Sourceline.
+    required: false
+    default: "3.12"
+  upload-sarif:
+    description: Upload the SARIF report to GitHub Code Scanning.
+    required: false
+    default: "true"
+
+outputs:
+  report:
+    description: Path of the generated report file.
+    value: ${{ inputs.output }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install Sourceline
+      shell: bash
+      run: python -m pip install "${{ github.action_path }}"
+
+    - name: Register problem matcher
+      shell: bash
+      run: echo "::add-matcher::${{ github.action_path }}/.github/problem-matcher.json"
+
+    - name: Run Sourceline
+      shell: bash
+      env:
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_PROFILE: ${{ inputs.profile }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_OUTPUT: ${{ inputs.output }}
+        INPUT_CHANGED_SINCE: ${{ inputs.changed-since }}
+      run: |
+        args=(--format "$INPUT_FORMAT" --output "$INPUT_OUTPUT" --fail-on "$INPUT_FAIL_ON")
+        if [ -n "$INPUT_PROFILE" ]; then
+          args+=(--profile "$INPUT_PROFILE")
+        fi
+        if [ -n "$INPUT_CHANGED_SINCE" ]; then
+          sourceline --changed-since "$INPUT_CHANGED_SINCE" "${args[@]}"
+        else
+          # shellcheck disable=SC2086
+          sourceline $INPUT_PATHS "${args[@]}"
+        fi
+
+    - name: Upload SARIF to Code Scanning
+      if: ${{ inputs.upload-sarif == 'true' && inputs.format == 'sarif' && always() }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ inputs.output }}
+        category: sourceline

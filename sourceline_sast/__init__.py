@@ -11,27 +11,44 @@ Programmatic use::
 See ``docs/api.md`` for the full library surface.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from .analyzer import analyze_file, analyze_source
 from .config import ScanConfig, discover_config, load_config
+from .dependencies import analyze_dependency_file
+from .fixes import Fix, apply_fixes, plan_fixes
+from .history import compare_records, load_history, record_scan
 from .models import Finding, Taint
-from .rules import RULES, CustomRules, CustomSink, Rule
+from .profiles import PROFILES, Profile, evaluate_profile
+from .reporters import owasp_coverage
+from .rules import OWASP_TOP_10, RULES, CustomRules, CustomSink, Rule
 from .scanner import ScanResult, analyze_paths, scan
 
 __all__ = [
+    "OWASP_TOP_10",
+    "PROFILES",
     "RULES",
     "CustomRules",
     "CustomSink",
     "Finding",
+    "Fix",
+    "Profile",
     "Rule",
     "ScanConfig",
     "ScanResult",
     "Taint",
     "__version__",
     "analyze_file",
+    "analyze_dependency_file",
     "analyze_paths",
     "analyze_source",
+    "apply_fixes",
+    "compare_records",
+    "evaluate_profile",
+    "load_history",
+    "owasp_coverage",
+    "plan_fixes",
+    "record_scan",
     "discover_config",
     "load_config",
     "scan",

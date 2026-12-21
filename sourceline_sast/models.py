@@ -5,6 +5,10 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 
 SEVERITY_ORDER = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+# Rules with a safe, deterministic, local autofix (see fixes.py).
+AUTOFIXABLE_RULES = frozenset(
+    {"SL-DESER-002", "SL-TLS-001", "SL-DEBUG-001", "SL-COOKIE-001"}
+)
 ALL_CATEGORIES = frozenset(
     {
         "sql",
@@ -64,6 +68,15 @@ class Finding:
     message: str
     recommendation: str
     snippet: str = ""
+    owasp: str = ""
+
+    @property
+    def fix(self) -> dict:
+        """Structured remediation guidance for tooling consumers."""
+        return {
+            "summary": self.recommendation,
+            "autofixable": self.rule_id in AUTOFIXABLE_RULES,
+        }
 
     @property
     def fingerprint(self) -> str:
@@ -77,4 +90,5 @@ class Finding:
         data["sources"] = list(self.sources)
         data["flow"] = list(self.flow)
         data["fingerprint"] = self.fingerprint
+        data["fix"] = self.fix
         return data

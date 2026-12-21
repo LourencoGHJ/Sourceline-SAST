@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .models import SEVERITY_ORDER
+from .profiles import PROFILES
 from .rules import RULES, CustomRules, CustomSink
 
 DEFAULT_EXCLUDES = (
@@ -29,6 +30,7 @@ class ScanConfig:
     format: str = "text"
     jobs: int = 1
     cache_dir: str | None = None
+    profile: str | None = None
     custom: CustomRules = field(default_factory=CustomRules)
 
     def validate(self) -> None:
@@ -36,11 +38,16 @@ class ScanConfig:
             raise ValueError(f"invalid min_severity: {self.min_severity}")
         if self.fail_on not in {*SEVERITY_ORDER, "never"}:
             raise ValueError(f"invalid fail_on: {self.fail_on}")
-        if self.format not in {"text", "json", "sarif", "html"}:
+        if self.format not in {"text", "json", "sarif", "html", "csv", "junit"}:
             raise ValueError(f"invalid format: {self.format}")
         unknown = self.disabled_rules - RULES.keys() - self.custom.rule_map().keys()
         if unknown:
             raise ValueError(f"unknown rule(s): {', '.join(sorted(unknown))}")
+        if self.profile is not None and self.profile not in PROFILES:
+            raise ValueError(
+                f"invalid profile: {self.profile} "
+                f"(choose from {', '.join(sorted(PROFILES))})"
+            )
         if self.jobs < 0:
             raise ValueError("jobs must be 0 (auto) or a positive integer")
         for sink in self.custom.sinks:
@@ -82,7 +89,7 @@ def _parse_custom(value) -> CustomRules:
             raise ValueError("each custom sink needs a string 'call'")
         allowed = {
             "call", "rule_id", "title", "severity", "cwe", "category",
-            "message", "recommendation", "argument",
+            "owasp", "message", "recommendation", "argument",
         }
         extra = set(item) - allowed
         if extra:
@@ -124,13 +131,13 @@ def load_config(path: str | Path) -> ScanConfig:
 
     known = {
         "exclude", "min_severity", "fail_on", "disabled_rules",
-        "format", "jobs", "cache_dir", "custom",
+        "format", "jobs", "cache_dir", "profile", "custom",
     }
     unknown_keys = set(data) - known
     if unknown_keys:
         raise ValueError(f"unknown config key(s): {', '.join(sorted(unknown_keys))}")
 
-    for key in ("min_severity", "fail_on", "format", "cache_dir"):
+    for key in ("min_severity", "fail_on", "format", "cache_dir", "profile"):
         if key in data and not isinstance(data[key], str):
             raise ValueError(f"{key} must be a string")
     if "jobs" in data and not isinstance(data["jobs"], int):
@@ -143,6 +150,7 @@ def load_config(path: str | Path) -> ScanConfig:
         format=data.get("format", "text"),
         jobs=data.get("jobs", 1),
         cache_dir=data.get("cache_dir"),
+        profile=data.get("profile"),
         custom=_parse_custom(data.get("custom")),
     )
     config.validate()

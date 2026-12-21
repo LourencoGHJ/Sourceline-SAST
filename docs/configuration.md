@@ -56,6 +56,7 @@ rule; blanket suppressions hide regressions.
 ## Scan behaviour keys
 
 ```toml
+profile = "owasp"                 # quality gate: ci | owasp | strict
 jobs = 0                          # parallel workers; 0 = all CPUs
 cache_dir = ".sourceline-cache"   # incremental cache directory
 format = "sarif"                  # text | json | sarif | html

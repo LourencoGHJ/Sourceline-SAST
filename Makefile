@@ -1,6 +1,6 @@
 PYTHON ?= python3
 
-.PHONY: test lint typecheck selfscan bench sbom build docker clean
+.PHONY: test lint typecheck selfscan bench coverage sbom build docker clean
 
 test:
 	$(PYTHON) -m unittest discover -s tests -v
@@ -13,6 +13,9 @@ typecheck:
 
 selfscan:
 	$(PYTHON) -m sourceline_sast sourceline_sast --no-config --fail-on high
+
+coverage:
+	$(PYTHON) tools/coverage.py
 
 bench:
 	$(PYTHON) tools/benchmark.py

@@ -7,7 +7,7 @@
   <text x="104" y="30" fill="#c9d1d9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15">Sourceline — vulnerable example</text>
   <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
     <text x="28" y="82" fill="#7ee787">$ sourceline examples/vulnerable.py --no-config</text>
-<text x="28" y="104" fill="#ff7b72">examples/vulnerable.py:16:13 [HIGH] SL-SECRET-001 Hardcoded secret (CWE-798)</text>
+<text x="28" y="104" fill="#ff7b72">examples/vulnerable.py:16:13 [HIGH] SL-SECRET-001 Hardcoded secret (CWE-798, OWASP A07:2021)</text>
 <text x="28" y="126" fill="#d6deeb">  API_TOKEN = &quot;&lt;redacted&gt;&quot;</text>
 <text x="28" y="148" fill="#d6deeb">  Sink: assignment to API_TOKEN</text>
 <text x="28" y="170" fill="#d6deeb">  Sources: source code</text>
@@ -17,7 +17,7 @@
 <text x="28" y="258" fill="#d6deeb">  Fix: Move the secret to environment configuration or a secret manager and rotate it.</text>
 <text x="28" y="280" fill="#d6deeb">  Fingerprint: 34faea30778b99eaf5619986</text>
 <text x="28" y="302" fill="#d6deeb"></text>
-<text x="28" y="324" fill="#ff7b72">examples/vulnerable.py:23:5 [HIGH] SL-SQL-001 Possible SQL injection (CWE-89)</text>
+<text x="28" y="324" fill="#ff7b72">examples/vulnerable.py:23:5 [HIGH] SL-SQL-001 Possible SQL injection (CWE-89, OWASP A03:2021)</text>
 <text x="28" y="346" fill="#d6deeb">  cursor.execute(query)</text>
 <text x="28" y="368" fill="#d6deeb">  Sink: execute()</text>
 <text x="28" y="390" fill="#d6deeb">  Sources: request.args</text>

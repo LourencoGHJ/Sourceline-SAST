@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import math
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -99,6 +100,8 @@ class FileAnalyzer:
         self._module_env = env
         self._analyzed = True
         self._check_hardcoded_secrets()
+        self._check_config_patterns()
+        self._check_entropy_secrets()
         return sorted(
             self.findings,
             key=lambda item: (item.file, item.line, item.column, item.rule_id),
@@ -959,7 +962,7 @@ class FileAnalyzer:
         snippet = (
             self.lines[lineno - 1].strip() if 1 <= lineno <= len(self.lines) else ""
         )
-        if rule_id == "SL-SECRET-001":
+        if rule_id in {"SL-SECRET-001", "SL-SECRET-002", "SL-FLASK-001"}:
             snippet = re.sub(r"(['\"]).*?\1", r"\1<redacted>\1", snippet)
         key = (rule_id, str(self.path), lineno, col_offset, sink)
         if key in self._finding_keys:
@@ -980,6 +983,7 @@ class FileAnalyzer:
                 message=rule.message,
                 recommendation=rule.recommendation,
                 snippet=snippet,
+                owasp=rule.owasp,
             )
         )
 
@@ -1081,6 +1085,230 @@ class FileAnalyzer:
                     source_label="source code",
                 )
 
+
+    # -- configuration / framework pattern rules (v0.3) ------------------
+
+    @staticmethod
+    def _const(node: ast.AST | None):
+        return node.value if isinstance(node, ast.Constant) else None
+
+    @classmethod
+    def _contains_string(cls, node: ast.AST | None, wanted: str) -> bool:
+        if node is None:
+            return False
+        if isinstance(node, ast.Constant):
+            return isinstance(node.value, str) and node.value.lower() == wanted
+        if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            return any(cls._contains_string(item, wanted) for item in node.elts)
+        if isinstance(node, ast.Dict):
+            return any(cls._contains_string(value, wanted) for value in node.values)
+        return False
+
+    @staticmethod
+    def _entropy(value: str) -> float:
+        if not value:
+            return 0.0
+        counts: dict[str, int] = {}
+        for char in value:
+            counts[char] = counts.get(char, 0) + 1
+        length = len(value)
+        return -sum(
+            (count / length) * math.log2(count / length)
+            for count in counts.values()
+        )
+
+    def _check_jwt_cors_cookie(self, node: ast.Call, dotted: str, short_name: str) -> bool:
+        """Return True when the call was handled by a v0.3 pattern rule."""
+        lowered = dotted.lower()
+        if short_name == "decode" and "jwt" in lowered:
+            algorithms = self._keyword(node, "algorithms") or self._keyword(
+                node, "algorithm"
+            )
+            options = self._keyword(node, "options")
+            verify_off = self._keyword_is(node, "verify", False)
+            if isinstance(options, ast.Dict):
+                for key, value in zip(options.keys, options.values, strict=False):
+                    if (
+                        isinstance(key, ast.Constant)
+                        and key.value in {"verify_signature", "verify_exp", "verify_aud"}
+                        and isinstance(value, ast.Constant)
+                        and value.value is False
+                    ):
+                        verify_off = True
+            if verify_off or self._contains_string(algorithms, "none"):
+                self._add_finding(node, "SL-JWT-001", f"{dotted or short_name}()")
+            return True
+        if short_name in {"CORS", "CORSMiddleware"}:
+            credentials = self._keyword_is(
+                node, "supports_credentials", True
+            ) or self._keyword_is(node, "allow_credentials", True)
+            origins: ast.expr | None = (
+                self._keyword(node, "origins")
+                or self._keyword(node, "allow_origins")
+                or self._keyword(node, "resources")
+            )
+            wildcard = self._contains_string(origins, "*") or any(
+                self._contains_string(arg, "*") for arg in node.args
+            )
+            if credentials and wildcard:
+                self._add_finding(node, "SL-CORS-001", f"{short_name}()")
+            return True
+        if short_name == "set_cookie":
+            missing = []
+            for flag in ("httponly", "secure", "samesite"):
+                flag_value = self._keyword(node, flag)
+                if flag_value is None or (
+                    isinstance(flag_value, ast.Constant)
+                    and flag_value.value in {False, None, ""}
+                ):
+                    missing.append(flag)
+            if missing:
+                self._add_finding(
+                    node,
+                    "SL-COOKIE-001",
+                    f"set_cookie() missing {', '.join(missing)}",
+                )
+            return True
+        return False
+
+    def _check_config_patterns(self) -> None:
+        assignments: list[tuple[str, ast.AST, ast.AST]] = []
+        for node in ast.walk(self.tree):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    key = self._storage_key(target)
+                    if key:
+                        assignments.append((key, node.value, node))
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                key = self._storage_key(node.target)
+                if key:
+                    assignments.append((key, node.value, node))
+        names = {key.rsplit(".", 1)[-1].strip("'\"[]").upper() for key, _, _ in assignments}
+        imports = " ".join(self.aliases.values()).lower()
+        django_context = (
+            "django" in imports
+            or "ALLOWED_HOSTS" in names
+            or self.path.name in {"settings.py", "base.py", "production.py"}
+            and "DEBUG" in names
+        )
+        flask_context = "flask" in imports
+        cors_all = cors_credentials = None
+        for key, value, node in assignments:
+            name = key.rsplit(".", 1)[-1].strip("'\"[]")
+            bracket = re.search(r"\['([^']+)'\]$", key)
+            if bracket:
+                name = bracket.group(1)
+            upper = name.upper()
+            constant = self._const(value)
+            if upper == "DEBUG" and constant is True and django_context:
+                self._add_finding(node, "SL-DJANGO-001", "DEBUG = True")
+            elif upper == "ALLOWED_HOSTS" and self._contains_string(value, "*"):
+                self._add_finding(node, "SL-DJANGO-001", "ALLOWED_HOSTS = ['*']")
+            elif upper == "CORS_ALLOW_ALL_ORIGINS" and constant is True:
+                cors_all = node
+            elif upper == "CORS_ALLOW_CREDENTIALS" and constant is True:
+                cors_credentials = node
+            elif upper in {
+                "SESSION_COOKIE_HTTPONLY", "SESSION_COOKIE_SECURE",
+                "CSRF_COOKIE_HTTPONLY", "CSRF_COOKIE_SECURE",
+            } and constant is False:
+                self._add_finding(node, "SL-COOKIE-001", f"{upper} = False")
+            elif (
+                upper in {"SESSION_COOKIE_SAMESITE", "CSRF_COOKIE_SAMESITE"}
+                and constant is None
+                and isinstance(value, ast.Constant)
+            ):
+                self._add_finding(node, "SL-COOKIE-001", f"{upper} = None")
+            if (
+                (upper == "SECRET_KEY" and (flask_context or "config" in key.lower()))
+                or name == "secret_key"
+            ) and isinstance(constant, str):
+                weak = (
+                    len(constant) < 16
+                    or constant.lower() in {
+                        "secret", "secret-key", "dev", "development", "changeme",
+                        "flask-secret", "super-secret", "password", "default",
+                    }
+                    or self._entropy(constant) < 3.0
+                )
+                if weak and not PLACEHOLDER.match(constant):
+                    self._add_finding(
+                        value, "SL-FLASK-001", "weak SECRET_KEY",
+                        source_label="source code",
+                    )
+        if cors_all is not None and cors_credentials is not None:
+            self._add_finding(
+                cors_all, "SL-CORS-001",
+                "CORS_ALLOW_ALL_ORIGINS + CORS_ALLOW_CREDENTIALS",
+            )
+
+    _TOKEN_PREFIX = re.compile(
+        r"^(?:sk-|ghp_|gho_|github_pat_|AKIA|ASIA|xox[baprs]-|glpat-|"
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----)"
+    )
+    _TOKEN_CHARSET = re.compile(r"^[A-Za-z0-9_\-+/=.]+$")
+    _ENTROPY_NAME_EXCLUSION = re.compile(
+        r"(hash|checksum|fingerprint|etag|version|uuid|guid|_id$|id$|"
+        r"public|example|sample|placeholder|regex|pattern|format|template)",
+        re.IGNORECASE,
+    )
+
+    def _check_entropy_secrets(self) -> None:
+        """Flag token-shaped high-entropy literals (heuristic, redacted).
+
+        Deliberately conservative: mixed character classes, no spaces,
+        not a plain hex digest/UUID, and not under a name that already
+        triggers SL-SECRET-001 or that suggests a public identifier.
+        """
+        candidates: list[tuple[str, ast.AST]] = []
+        for node in ast.walk(self.tree):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    key = self._storage_key(target)
+                    if key:
+                        candidates.append((key, node.value))
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                key = self._storage_key(node.target)
+                if key:
+                    candidates.append((key, node.value))
+            elif isinstance(node, ast.Dict):
+                for key_node, value_node in zip(node.keys, node.values, strict=False):
+                    if isinstance(key_node, ast.Constant) and isinstance(key_node.value, str):
+                        candidates.append((key_node.value, value_node))
+        for name, value in candidates:
+            if SECRET_NAME.search(name) or self._ENTROPY_NAME_EXCLUSION.search(name):
+                continue
+            if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
+                continue
+            token = value.value.strip()
+            if len(token) < 24 or " " in token or PLACEHOLDER.match(token):
+                continue
+            if token.startswith(("http://", "https://", "/", "./", "../")):
+                continue
+            known_prefix = bool(self._TOKEN_PREFIX.match(token))
+            if not known_prefix:
+                if not self._TOKEN_CHARSET.match(token):
+                    continue
+                if re.fullmatch(r"[0-9a-fA-F]+", token) and len(token) in {
+                    32, 40, 56, 64, 96, 128,
+                }:
+                    continue  # looks like a digest, not a credential
+                if re.fullmatch(
+                    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+                    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", token,
+                ):
+                    continue
+                classes = sum(
+                    bool(re.search(pattern, token))
+                    for pattern in (r"[a-z]", r"[A-Z]", r"[0-9]", r"[_\-+/=]")
+                )
+                if classes < 3 or self._entropy(token) < 4.2:
+                    continue
+            self._add_finding(
+                value, "SL-SECRET-002", f"high-entropy literal assigned to {name}",
+                source_label="source code",
+            )
+
     @staticmethod
     def _has_fixed_http_host(node: ast.AST | None) -> bool:
         prefix = ""
@@ -1128,6 +1356,9 @@ class FileAnalyzer:
                         sink_taint,
                     )
                 return
+
+        if self._check_jwt_cors_cookie(node, dotted, short_name):
+            return
 
         def report(rule_id: str, category: str, taint: Taint | None, sink=None):
             if taint is not None and taint.is_unsafe_for(category):

@@ -8,7 +8,7 @@
   <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
     <text x="28" y="82" fill="#7ee787">$ python examples/lab/run_simulation.py</text>
 <text x="28" y="104" fill="#d6deeb">Sourceline local attack simulation</text>
-<text x="28" y="126" fill="#d6deeb">Target: http://127.0.0.1:46321 (loopback only, ephemeral port)</text>
+<text x="28" y="126" fill="#d6deeb">Target: http://127.0.0.1:38953 (loopback only, ephemeral port)</text>
 <text x="28" y="148" fill="#d6deeb">Controls: wrong password denied=True, public file served=True</text>
 <text x="28" y="170" fill="#d6deeb"></text>
 <text x="28" y="192" fill="#79c0ff">[SUCCESS] Reflected XSS</text>

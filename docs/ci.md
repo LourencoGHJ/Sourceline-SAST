@@ -2,7 +2,47 @@
 
 Exit codes are the contract: `0` clean, `1` findings at or above
 `--fail-on`, `2` the scan itself failed. Reports: `--format text|json|
-sarif|html`, written to stdout or `--output PATH`.
+sarif|html|csv|junit`, written to stdout or `--output PATH`.
+
+## Reusable GitHub Action
+
+The repository root ships a composite action, so consumers need three
+lines instead of the full wiring below:
+
+```yaml
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  sourceline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: LourencoGHJ/Sourceline-SAST@v0.3.0
+        with:
+          paths: src
+          profile: owasp
+          changed-since: origin/main
+```
+
+Inputs: `paths`, `profile` (`ci`/`owasp`/`strict`), `fail-on`,
+`format`, `output`, `changed-since`, `python-version`, and
+`upload-sarif`. The action registers `.github/problem-matcher.json`
+so text-format findings become annotations, and uploads SARIF to Code
+Scanning when the format is `sarif`. The same matcher pattern is wired
+for VS Code in `.vscode/tasks.json` (Terminal → Run Task →
+"Sourceline: scan workspace").
+
+Quality gates and trends work in any CI:
+
+```bash
+sourceline src --profile strict
+sourceline src --record-history .sourceline-history.jsonl
+sourceline --compare-history .sourceline-history.jsonl
+sourceline src --format junit --output sourceline-junit.xml
+```
 
 ## GitHub Actions with Code Scanning (SARIF)
 
@@ -61,7 +101,7 @@ sourceline src --baseline baseline.json         # fail only on new ones
 ```yaml
 repos:
   - repo: https://github.com/LourencoGHJ/Sourceline-SAST
-    rev: v0.2.0
+    rev: v0.3.0
     hooks:
       - id: sourceline
 ```

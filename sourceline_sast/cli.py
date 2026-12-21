@@ -8,8 +8,19 @@ from pathlib import Path
 from . import __version__
 from .baseline import apply_baseline, load_baseline, write_baseline
 from .config import ScanConfig, discover_config, load_config
+from .fixes import apply_fixes, plan_fixes, render_fix_diff
+from .history import compare_records, load_history, record_scan, render_comparison
 from .models import SEVERITY_ORDER, Finding
-from .reporters import render_html, render_json, render_sarif, render_text
+from .profiles import PROFILES, evaluate_profile
+from .reporters import (
+    render_csv,
+    render_html,
+    render_json,
+    render_junit,
+    render_owasp_coverage,
+    render_sarif,
+    render_text,
+)
 from .rules import RULES
 from .scanner import (
     changed_files,
@@ -30,7 +41,39 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-config", action="store_true", help="do not discover a config file"
     )
-    parser.add_argument("--format", choices=("text", "json", "sarif", "html"))
+    parser.add_argument(
+        "--format", choices=("text", "json", "sarif", "html", "csv", "junit")
+    )
+    parser.add_argument(
+        "--profile",
+        choices=tuple(PROFILES),
+        help="quality-gate profile with severity budgets (ci, owasp, strict)",
+    )
+    parser.add_argument(
+        "--owasp-coverage",
+        action="store_true",
+        help="append the OWASP Top 10 coverage table to the report",
+    )
+    parser.add_argument(
+        "--record-history",
+        metavar="PATH",
+        help="append this scan to a JSONL history file",
+    )
+    parser.add_argument(
+        "--compare-history",
+        metavar="PATH",
+        help="compare the last two scans in a JSONL history file and exit",
+    )
+    parser.add_argument(
+        "--fix",
+        action="store_true",
+        help="plan safe autofixes and print a diff (dry-run; writes nothing)",
+    )
+    parser.add_argument(
+        "--write",
+        action="store_true",
+        help="with --fix, apply the planned fixes to the files",
+    )
     parser.add_argument("--min-severity", choices=tuple(SEVERITY_ORDER))
     parser.add_argument("--fail-on", choices=(*SEVERITY_ORDER, "never"))
     parser.add_argument(
@@ -110,6 +153,14 @@ def _load_effective_config(args) -> ScanConfig:
         discovered = discover_config(args.paths[0] if args.paths else ".")
         config = load_config(discovered) if discovered else ScanConfig()
 
+    if args.profile:
+        config.profile = args.profile
+    if config.profile:
+        profile = PROFILES[config.profile]
+        if not args.fail_on:
+            config.fail_on = profile.fail_on
+        if not args.min_severity:
+            config.min_severity = profile.min_severity
     if args.format:
         config.format = args.format
     if args.min_severity:
@@ -169,6 +220,50 @@ def _visible(findings: list[Finding], min_severity: str) -> list[Finding]:
     ]
 
 
+
+def _run_fix(args) -> int:
+    """Dry-run by default: print diffs; write only with --write."""
+    try:
+        config = _load_effective_config(args)
+    except (OSError, ValueError) as exc:
+        print(f"sourceline: {exc}", file=sys.stderr)
+        return 2
+    files: list[Path] = []
+    for raw in args.paths:
+        path = Path(raw)
+        if path.is_dir():
+            files.extend(sorted(path.rglob("*.py")))
+        elif path.suffix == ".py" and path.is_file():
+            files.append(path)
+        else:
+            print(f"sourceline: not a Python file: {path}", file=sys.stderr)
+            return 2
+    planned = 0
+    for file_path in files:
+        try:
+            source = file_path.read_text(  # sourceline: ignore[SL-PATH-001]
+                encoding="utf-8"
+            )  # operator-supplied path
+            fixes = plan_fixes(source, file_path, config.disabled_rules)
+        except (OSError, SyntaxError) as exc:
+            print(f"sourceline: could not fix {file_path}: {exc}", file=sys.stderr)
+            return 2
+        if not fixes:
+            continue
+        planned += len(fixes)
+        print(render_fix_diff(file_path, source, fixes), end="")
+        if args.write:
+            file_path.write_text(  # sourceline: ignore[SL-PATH-001] operator-supplied path
+                apply_fixes(source, fixes), encoding="utf-8"
+            )
+    if planned == 0:
+        print("No safe autofixes available.")
+        return 0
+    verb = "Applied" if args.write else "Planned (dry-run; re-run with --write)"
+    print(f"{verb} {planned} fix(es).", file=sys.stderr)
+    return 0 if args.write else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -176,11 +271,30 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.list_rules:
         for rule in RULES.values():
             print(
-                f"{rule.rule_id:<16} {rule.severity:<8} {rule.cwe:<8} {rule.title}"
+                f"{rule.rule_id:<16} {rule.severity:<8} {rule.cwe:<8} "
+                f"{rule.owasp or '-':<10} {rule.title}"
             )
         return 0
+    if args.compare_history:
+        try:
+            records = load_history(args.compare_history)
+        except (OSError, ValueError) as exc:
+            print(f"sourceline: could not read history: {exc}", file=sys.stderr)
+            return 2
+        if len(records) < 2:
+            print(
+                "sourceline: history needs at least two recorded scans",
+                file=sys.stderr,
+            )
+            return 2
+        print(render_comparison(compare_records(records[-2], records[-1])))
+        return 0
+    if args.write and not args.fix:
+        parser.error("--write only makes sense together with --fix")
     if not args.paths and not (args.changed or args.changed_since or args.files_from):
         parser.error("at least one path is required")
+    if args.fix:
+        return _run_fix(args)
 
     try:
         config = _load_effective_config(args)
@@ -246,8 +360,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             "text": render_text,
             "json": render_json,
             "html": render_html,
+            "csv": render_csv,
+            "junit": render_junit,
         }
         report = renderers[config.format](visible, errors, len(suppressed))
+    if args.owasp_coverage and config.format == "text":
+        report = report + "\n\n" + render_owasp_coverage(visible)
+    if args.record_history:
+        try:
+            record_scan(args.record_history, roots, findings)
+        except OSError as exc:
+            print(f"sourceline: could not record history: {exc}", file=sys.stderr)
+            return 2
     if args.output:
         try:
             Path(args.output).write_text(  # sourceline: ignore[SL-PATH-001]
@@ -261,6 +385,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if errors:
         return 2
+    if config.profile:
+        reasons = evaluate_profile(PROFILES[config.profile], findings)
+        if reasons:
+            for reason in reasons:
+                print(f"sourceline: quality gate failed: {reason}", file=sys.stderr)
+            return 1
+        print(
+            f"sourceline: quality gate '{config.profile}' passed",
+            file=sys.stderr,
+        )
     if config.fail_on != "never":
         threshold = SEVERITY_ORDER[config.fail_on]
         if any(SEVERITY_ORDER[finding.severity] >= threshold for finding in findings):

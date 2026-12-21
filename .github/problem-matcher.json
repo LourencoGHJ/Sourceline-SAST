@@ -1,0 +1,18 @@
+{
+  "problemMatcher": [
+    {
+      "owner": "sourceline",
+      "severity": "error",
+      "pattern": [
+        {
+          "regexp": "^(.+):(\\d+):(\\d+) \\[(CRITICAL|HIGH|MEDIUM|LOW)\\] (SL-[A-Z]+-\\d+) (.+)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "code": 5,
+          "message": 6
+        }
+      ]
+    }
+  ]
+}

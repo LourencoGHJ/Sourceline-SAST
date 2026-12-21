@@ -41,8 +41,21 @@ and Sourceline keeps that distinction.
 - **Custom rules** declared in configuration — project sources, sinks,
   and sanitizers — plus `.sourcelineignore`, baselines, and inline
   suppressions. See [docs/custom-rules.md](docs/custom-rules.md).
-- **Reports** as text, JSON, SARIF 2.1.0 (GitHub Code Scanning), and a
-  self-contained HTML file. See [docs/ci.md](docs/ci.md).
+- **22 rules mapped to the OWASP Top 10 (2021)**, including JWT
+  verification bypass, CORS wildcard-with-credentials, insecure cookies,
+  Django/Flask misconfiguration, high-entropy secrets, and offline
+  dependency hygiene (unpinned or HTTP-fetched dependencies; no CVE
+  database is claimed). `--owasp-coverage` shows covered and uncovered
+  categories honestly.
+- **Reports** as text, JSON, SARIF 2.1.0 (GitHub Code Scanning), HTML,
+  CSV, and JUnit XML. See [docs/ci.md](docs/ci.md).
+- **Quality-gate profiles** (`--profile ci|owasp|strict`) with severity
+  budgets, a JSONL scan history with run comparison
+  (`--record-history` / `--compare-history`), and safe autofixes for a
+  few trivial patterns (`--fix` is a dry-run diff; `--fix --write`
+  applies). Everything else gets a structured fix suggestion.
+- **Reusable GitHub Action** (`action.yml`) with problem matcher, plus a
+  VS Code task definition in `.vscode/tasks.json`.
 - **Library API** for embedding in other tooling; see
   [docs/api.md](docs/api.md).
 - **Packaging**: pip, Docker image, pre-commit hook, Makefile targets
@@ -110,6 +123,14 @@ can judge the report instead of trusting a bare rule name.
 | `SL-SECRET-001` | high | Hardcoded credentials (redacted in reports) |
 | `SL-DEBUG-001` | high | Flask debug mode |
 | `SL-TLS-001` | high | Disabled TLS certificate verification |
+| `SL-JWT-001` | high | JWT `alg=none` or signature verification disabled |
+| `SL-CORS-001` | high | CORS wildcard origin with credentials |
+| `SL-COOKIE-001` | medium | Cookie missing HttpOnly/Secure/SameSite |
+| `SL-DJANGO-001` | high | Django `DEBUG=True` or `ALLOWED_HOSTS=['*']` |
+| `SL-FLASK-001` | high | Weak Flask `SECRET_KEY` |
+| `SL-SECRET-002` | high | High-entropy secret literal (redacted) |
+| `SL-DEP-001` | medium | Dependency not pinned to an exact version |
+| `SL-DEP-002` | high | Dependency or index fetched over plain HTTP |
 
 Run `sourceline --list-rules` for the same list from the CLI.
 
@@ -130,7 +151,7 @@ sourceline src --write-baseline baseline.json
 sourceline src --baseline baseline.json
 ```
 
-Reports are available as text, JSON, SARIF 2.1.0, and HTML. Configuration
+Reports are available as text, JSON, SARIF 2.1.0, HTML, CSV, and JUnit XML. Configuration
 lives in `sourceline.toml` or `[tool.sourceline]` in `pyproject.toml`; see
 [docs/configuration.md](docs/configuration.md) for exclusions, disabled
 rules, baselines, and inline suppressions, and [docs/ci.md](docs/ci.md)
@@ -142,6 +163,13 @@ sourceline --changed-since origin/main --cache --jobs 0 --fail-on high
 
 # HTML report for humans
 sourceline src --format html --output report.html
+
+# Quality gate, OWASP coverage, trend history, safe autofixes
+sourceline src --profile owasp --owasp-coverage
+sourceline src --record-history .sourceline-history.jsonl
+sourceline --compare-history .sourceline-history.jsonl
+sourceline src --fix            # dry-run diff, writes nothing
+sourceline src --fix --write    # apply the trivial fixes
 ```
 
 ## Architecture
@@ -155,7 +183,11 @@ sourceline_sast/
 │                  execution, git diff mode, .sourcelineignore
 ├── config.py      TOML/JSON configuration and discovery
 ├── baseline.py    Accepted-findings baseline files
-├── reporters.py   Text, JSON, SARIF, and HTML output
+├── dependencies.py Offline requirements/pyproject hygiene checks
+├── profiles.py    Quality-gate profiles and budgets
+├── history.py     JSONL scan history and comparison
+├── fixes.py       Safe deterministic autofixes (dry-run first)
+├── reporters.py   Text, JSON, SARIF, HTML, CSV, JUnit, OWASP coverage
 └── cli.py         Argument parsing and exit-code policy
 ```
 
@@ -181,8 +213,12 @@ Sourceline is deliberately honest about what it does not do:
   guards). Custom validation functions must be declared in configuration
   (see [docs/custom-rules.md](docs/custom-rules.md)) or their findings
   suppressed after review.
-- Pattern rules such as insecure randomness and hardcoded secrets are
-  heuristics. They are tuned to be useful, not infallible.
+- Pattern rules such as insecure randomness, hardcoded/entropy secrets,
+  and dependency pinning are heuristics. Dependency checks are offline:
+  they judge pinning and transport, never whether a version has a CVE.
+- OWASP categories A04 (Insecure Design) and A09 (Logging/Monitoring)
+  have no rules; the coverage report says so instead of implying full
+  Top 10 coverage.
 - A clean Sourceline report is not proof that an application is secure. It
   is one layer, next to dependency scanning, tests, and code review.
 

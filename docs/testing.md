@@ -10,7 +10,7 @@ after that workflow has actually run in the GitHub repository.
 
 - Date: 2026-12-21
 - Python: 3.12.3
-- Sourceline: 0.2.0
+- Sourceline: 0.3.0
 - Runtime dependencies: none
 - Test runner: Python standard-library `unittest`
 
@@ -42,7 +42,7 @@ Expected exit codes:
 
 ```text
 $ python -m unittest discover -s tests -q
-Ran 70 tests in 2.662s
+Ran 90 tests in 3.255s
 OK
 
 $ sourceline examples/vulnerable.py --no-config --format json
@@ -59,7 +59,7 @@ exit code: 0
 ```
 
 A clean-copy installation into a fresh virtual environment was also
-checked: `sourceline --version` reported `sourceline 0.2.0`, and the
+checked: `sourceline --version` reported `sourceline 0.3.0`, and the
 installed console script scanned the safe example with exit code `0`.
 
 As an additional smoke test on real code outside this repository,
@@ -93,6 +93,11 @@ vulnerability.
 | Custom rules | Config-declared sources/sinks/sanitizers via library API and TOML, custom rule metadata in SARIF |
 | Incremental scans | `.sourcelineignore` with negation, cache hits, cache invalidation when an imported helper changes, parallel results identical to sequential, git `--changed` in a real temporary repository, `--files-from` lists |
 | HTML report | Self-contained output, finding content escaped, no external references |
+| v0.3 rules | JWT alg=none/verify-off, CORS wildcard+credentials (Flask and Django settings), cookie flags, Django DEBUG/ALLOWED_HOSTS, weak Flask SECRET_KEY, entropy secrets with redaction and digest exclusion, requirements/pyproject pinning and insecure indexes |
+| OWASP mapping | Every rule maps to an OWASP Top 10 (2021) category; A04/A09 reported as uncovered |
+| Reports | CSV rows, JUnit XML failures/errors, OWASP coverage table |
+| Profiles/history/fix | Gate budgets for ci/owasp/strict, JSONL record + fingerprint comparison, autofix dry-run leaves files untouched and `--write` applies only trivial rewrites |
+| Coverage | `python tools/coverage.py` (stdlib `sys.monitoring`): 92.5% line coverage of `sourceline_sast/` (3076/3326 lines) on the recorded run; worker-subprocess lines are not counted |
 | Lint and types | `ruff check sourceline_sast tests tools` clean; `mypy sourceline_sast` clean (10 files), run locally with ruff 0.17.8 / mypy 2.5.0 |
 
 The framework fixtures live in `tests/fixtures/`:

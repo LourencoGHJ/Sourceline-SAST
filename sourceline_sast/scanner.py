@@ -24,6 +24,7 @@ from tokenize import open as tokenize_open
 from . import __version__
 from .analyzer import NOT_ROUTED, FileAnalyzer
 from .config import DEFAULT_EXCLUDES
+from .dependencies import analyze_dependency_file, is_dependency_file
 from .models import Finding, Taint
 from .rules import CustomRules
 
@@ -141,9 +142,14 @@ def collect_files(
                 for candidate in candidates
                 if not _is_excluded(candidate, patterns)
             )
+            dependency_files = sorted(
+                candidate
+                for pattern in ("requirements*.txt", "pyproject.toml")
+                for candidate in path.rglob(pattern)
+            )
             entries.extend(
                 candidate
-                for candidate in candidates
+                for candidate in candidates + dependency_files
                 if not _is_excluded(candidate, patterns)
                 and not _ignored(candidate, ignore, root)
             )
@@ -154,6 +160,9 @@ def collect_files(
                 for candidate in sorted(package.rglob("*.py"))
                 if not _is_excluded(candidate, patterns)
             )
+            if not _is_excluded(path, patterns) and not _ignored(path, ignore, root):
+                entries.append(path)
+        elif is_dependency_file(path):
             if not _is_excluded(path, patterns) and not _ignored(path, ignore, root):
                 entries.append(path)
         else:
@@ -484,6 +493,7 @@ class ScanCache:
         for item in payload.get("findings", []):
             item = dict(item)
             item.pop("fingerprint", None)
+            item.pop("fix", None)
             item["sources"] = tuple(item.get("sources", ()))
             item["flow"] = tuple(item.get("flow", ()))
             findings.append(Finding(**item))
@@ -565,7 +575,7 @@ def changed_files(
     seen: set[Path] = set()
     for name in names:
         candidate = root_path / name
-        if candidate.suffix == ".py" and candidate.is_file():
+        if (candidate.suffix == ".py" or is_dependency_file(candidate)) and candidate.is_file():
             resolved = candidate.resolve()
             if resolved not in seen:
                 seen.add(resolved)
@@ -579,6 +589,11 @@ def changed_files(
 
 def _scan_one(job: tuple) -> tuple[list[Finding], list[str]]:
     entry, index_files, disabled_rules, custom = job
+    if is_dependency_file(entry):
+        try:
+            return analyze_dependency_file(entry, disabled_rules), []
+        except OSError as exc:
+            return [], [f"could not read {entry}: {exc}"]
     scanner = ProjectScanner(ModuleIndex(index_files), disabled_rules, custom)
     try:
         return scanner.analyze_entry(entry), []
