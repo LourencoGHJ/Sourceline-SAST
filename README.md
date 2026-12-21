@@ -33,8 +33,8 @@ distinction.
 Install from a checkout:
 
 ```bash
-git clone https://github.com/LourencoGHJ/icebreaker-rebuil.git
-cd icebreaker-rebuil
+git clone https://github.com/LourencoGHJ/Sourceline-SAST.git
+cd Sourceline-SAST
 pip install .
 sourceline path/to/your/app
 ```
