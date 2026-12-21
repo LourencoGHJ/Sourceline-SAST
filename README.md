@@ -1,6 +1,5 @@
 # Sourceline SAST
 
-[![CI](https://github.com/LourencoGHJ/icebreaker-rebuil/actions/workflows/ci.yml/badge.svg)](https://github.com/LourencoGHJ/icebreaker-rebuil/actions/workflows/ci.yml)
 
 Sourceline is a static analysis tool that follows user-controlled data
 through Python web code and reports where it reaches a dangerous operation:
@@ -87,7 +86,7 @@ can judge the report instead of trusting a bare rule name.
 | `SL-DESER-002` | critical | `yaml.load` without `SafeLoader` |
 | `SL-XXE-001` | high | XML parsing without a hardened parser |
 | `SL-CRYPTO-001` | medium | MD5, SHA-1, DES, ARC2, ARC4 |
-| `SL-CRYPTO-002` | medium | Predictable `random` module values |
+| `SL-CRYPTO-002` | medium | Predictable `random` values in security contexts |
 | `SL-SECRET-001` | high | Hardcoded credentials (redacted in reports) |
 | `SL-DEBUG-001` | high | Flask debug mode |
 | `SL-TLS-001` | high | Disabled TLS certificate verification |
@@ -145,12 +144,25 @@ Sourceline is deliberately honest about what it does not do:
   through databases or caches — can hide both sources and sinks.
 - Sanitizer recognition covers common libraries (`html.escape`,
   `markupsafe`, `bleach`, `shlex.quote`, numeric conversion, allowlist
-  guards). Custom validation functions are treated as ordinary calls, so
-  expect to suppress or baseline those findings after review.
+  guards, including named constant allowlists with an early return).
+  Custom validation functions are treated as ordinary calls, so expect to
+  suppress or baseline those findings after review.
 - Pattern rules such as insecure randomness and hardcoded secrets are
   heuristics. They are tuned to be useful, not infallible.
 - A clean Sourceline report is not proof that an application is secure. It
   is one layer, next to dependency scanning, tests, and code review.
+
+## Demonstration
+
+These terminal captures are generated from real local runs; regenerate them
+with `python tools/generate_demo_assets.py`. The test matrix and exact
+reproduction commands are in [docs/testing.md](docs/testing.md).
+
+![Sourceline scanning the vulnerable example](docs/assets/vulnerable-scan.svg)
+
+![Sourceline scanning the safe example and running the test suite](docs/assets/safe-and-tests.svg)
+
+![Sourceline rules and SARIF summary](docs/assets/rules-and-sarif.svg)
 
 ## Roadmap
 

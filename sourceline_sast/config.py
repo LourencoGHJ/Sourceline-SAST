@@ -60,9 +60,11 @@ def load_config(path: str | Path) -> ScanConfig:
     else:
         raise ValueError("config must be a .toml or .json file")
 
-    if isinstance(data.get("tool"), dict):
-        data = data["tool"].get("sourceline", data)
-    elif isinstance(data.get("sourceline"), dict):
+    if not isinstance(data, dict):
+        raise ValueError("config root must be a table/object")
+    if isinstance(data.get("tool"), dict) and "sourceline" in data["tool"]:
+        data = data["tool"]["sourceline"]
+    elif "sourceline" in data:
         data = data["sourceline"]
     if not isinstance(data, dict):
         raise ValueError("config root must be a table/object")
@@ -72,12 +74,15 @@ def load_config(path: str | Path) -> ScanConfig:
     if unknown_keys:
         raise ValueError(f"unknown config key(s): {', '.join(sorted(unknown_keys))}")
 
+    for key in ("min_severity", "fail_on", "format"):
+        if key in data and not isinstance(data[key], str):
+            raise ValueError(f"{key} must be a string")
     config = ScanConfig(
         exclude=DEFAULT_EXCLUDES + _as_tuple(data.get("exclude"), "exclude"),
-        min_severity=str(data.get("min_severity", "low")),
-        fail_on=str(data.get("fail_on", "high")),
+        min_severity=data.get("min_severity", "low"),
+        fail_on=data.get("fail_on", "high"),
         disabled_rules=frozenset(_as_tuple(data.get("disabled_rules"), "disabled_rules")),
-        format=str(data.get("format", "text")),
+        format=data.get("format", "text"),
     )
     config.validate()
     return config
@@ -97,8 +102,8 @@ def discover_config(start: str | Path = ".") -> Path | None:
             try:
                 data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
             except (OSError, tomllib.TOMLDecodeError):
-                return None
-            if "sourceline" in data.get("tool", {}):
+                continue
+            tool = data.get("tool")
+            if isinstance(tool, dict) and "sourceline" in tool:
                 return pyproject
-            return None
     return None

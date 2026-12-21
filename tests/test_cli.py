@@ -67,7 +67,7 @@ class CliTests(unittest.TestCase):
         )
         self.assertEqual(code, 0)
         medium = self.root / "medium.py"
-        medium.write_text("import random\nrandom.random()\n", encoding="utf-8")
+        medium.write_text("import random\naccess_token = random.random()\n", encoding="utf-8")
         code, output, _ = run_cli(
             [str(medium), "--no-config", "--min-severity", "high"]
         )

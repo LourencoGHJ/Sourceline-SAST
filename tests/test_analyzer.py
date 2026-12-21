@@ -189,7 +189,7 @@ hashlib.md5(b"data")
 hashlib.sha1(b"data")
 hashlib.md5(b"data", usedforsecurity=False)
 hashlib.sha256(b"data")
-random.randint(1, 100)
+access_token = random.randint(1, 100)
 """
         self.assertEqual(
             rules(source),

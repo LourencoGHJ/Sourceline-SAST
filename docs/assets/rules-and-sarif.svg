@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="582" viewBox="0 0 1180 582" role="img" aria-label="Sourceline — rules and SARIF">
+  <rect width="1180" height="582" rx="14" fill="#0d1117"/>
+  <rect width="1180" height="48" rx="14" fill="#161b22"/>
+  <circle cx="28" cy="24" r="7" fill="#ff5f57"/>
+  <circle cx="52" cy="24" r="7" fill="#febc2e"/>
+  <circle cx="76" cy="24" r="7" fill="#28c840"/>
+  <text x="104" y="30" fill="#c9d1d9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15">Sourceline — rules and SARIF</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
+    <text x="28" y="82" fill="#7ee787">$ sourceline --list-rules</text>
+<text x="28" y="104" fill="#d6deeb">SL-SQL-001       high     CWE-89   Possible SQL injection</text>
+<text x="28" y="126" fill="#d6deeb">SL-XSS-001       high     CWE-79   Possible cross-site scripting</text>
+<text x="28" y="148" fill="#d6deeb">SL-CMD-001       critical CWE-78   Possible command injection</text>
+<text x="28" y="170" fill="#d6deeb">SL-CODE-001      critical CWE-95   User-controlled code execution</text>
+<text x="28" y="192" fill="#d6deeb">SL-SSRF-001      high     CWE-918  Possible server-side request forgery</text>
+<text x="28" y="214" fill="#d6deeb">SL-PATH-001      high     CWE-22   Possible path traversal</text>
+<text x="28" y="236" fill="#d6deeb">SL-DESER-001     critical CWE-502  Unsafe deserialisation</text>
+<text x="28" y="258" fill="#d6deeb">SL-DESER-002     critical CWE-502  Unsafe YAML loading</text>
+<text x="28" y="280" fill="#d6deeb">SL-XXE-001       high     CWE-611  Possible XML external entity attack</text>
+<text x="28" y="302" fill="#d6deeb">SL-CRYPTO-001    medium   CWE-327  Weak cryptographic algorithm</text>
+<text x="28" y="324" fill="#d6deeb">SL-CRYPTO-002    medium   CWE-338  Insecure randomness</text>
+<text x="28" y="346" fill="#d6deeb">SL-SECRET-001    high     CWE-798  Hardcoded secret</text>
+<text x="28" y="368" fill="#d6deeb">SL-DEBUG-001     high     CWE-489  Flask debug mode enabled</text>
+<text x="28" y="390" fill="#d6deeb">SL-TLS-001       high     CWE-295  TLS certificate verification disabled</text>
+<text x="28" y="412" fill="#d6deeb"></text>
+<text x="28" y="434" fill="#7ee787">$ sourceline examples/vulnerable.py --no-config --format sarif</text>
+<text x="28" y="456" fill="#d6deeb">SARIF version: 2.1.0</text>
+<text x="28" y="478" fill="#d6deeb">tool: Sourceline SAST</text>
+<text x="28" y="500" fill="#d6deeb">rules in report: 14</text>
+<text x="28" y="522" fill="#d6deeb">results: 15</text>
+<text x="28" y="544" fill="#d6deeb">exit code: 1</text>
+  </g>
+</svg>

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="296" viewBox="0 0 1180 296" role="img" aria-label="Sourceline — safe example and tests">
+  <rect width="1180" height="296" rx="14" fill="#0d1117"/>
+  <rect width="1180" height="48" rx="14" fill="#161b22"/>
+  <circle cx="28" cy="24" r="7" fill="#ff5f57"/>
+  <circle cx="52" cy="24" r="7" fill="#febc2e"/>
+  <circle cx="76" cy="24" r="7" fill="#28c840"/>
+  <text x="104" y="30" fill="#c9d1d9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15">Sourceline — safe example and tests</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
+    <text x="28" y="82" fill="#7ee787">$ sourceline examples/safe.py --no-config</text>
+<text x="28" y="104" fill="#d6deeb">No findings in the scanned scope.</text>
+<text x="28" y="126" fill="#79c0ff">Summary: 0 finding(s) (critical=0, high=0, medium=0, low=0), 0 suppressed by baseline</text>
+<text x="28" y="148" fill="#d6deeb">exit code: 0</text>
+<text x="28" y="170" fill="#d6deeb"></text>
+<text x="28" y="192" fill="#7ee787">$ python -m unittest discover -s tests -q</text>
+<text x="28" y="214" fill="#d6deeb">Ran 51 tests in 0.262s</text>
+<text x="28" y="236" fill="#79c0ff">OK</text>
+<text x="28" y="258" fill="#d6deeb">exit code: 0</text>
+  </g>
+</svg>

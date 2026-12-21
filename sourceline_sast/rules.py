@@ -166,4 +166,4 @@ REQUEST_SOURCE_ATTRS = {
     "META",
     "body",
 }
-REQUEST_SOURCE_METHODS = {"get_json", "get_data"}
+REQUEST_SOURCE_METHODS = {"get_json", "get_data", "json", "form", "text", "body"}

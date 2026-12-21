@@ -137,7 +137,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     report = renderers[config.format](visible, errors, len(suppressed))
     if args.output:
         try:
-            Path(args.output).write_text(report + "\n", encoding="utf-8")
+            Path(args.output).write_text(  # sourceline: ignore[SL-PATH-001]
+                report + "\n", encoding="utf-8"
+            )
         except OSError as exc:
             print(f"sourceline: could not write report: {exc}", file=sys.stderr)
             return 2

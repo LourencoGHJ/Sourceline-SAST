@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.1 - 2026-12-21
+
+Adversarial QA pass with realistic Flask and Django fixtures.
+
+- Fixed method-call taint mapping, route parameters, request aliases,
+  globals and closures, tuple unpacking, container mutation, HTTP URL
+  argument selection, keyword-argument sinks, and `pathlib` sinks.
+- Reduced false positives for fixed-host URLs, named allowlists with early
+  returns, placeholder secrets, secret metadata names such as `token_type`,
+  and non-security uses of `random`.
+- Added secret detection for keyword arguments and environment fallbacks,
+  `hashlib.new()` weak algorithms, `app.debug = True`, and
+  `session.verify = False`.
+- Fixed duplicate path scanning, BOM and declared source encodings, invalid
+  config roots, and config discovery past a plain `pyproject.toml`.
+- Memoised repeated local helper analysis so deeply reused helpers do not
+  cause exponential rescans.
+- Added terminal demonstration captures generated from real outputs and a
+  reproducible testing matrix in `docs/testing.md`.
+
 ## 0.1.0 - 2026-12-21
 
 Initial release.
