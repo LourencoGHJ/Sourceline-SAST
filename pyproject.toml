@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "icebreaker-rebuilt"
+version = "0.1.0"
+description = "SAST Python original com AST e taint tracking básico"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = []
+
+[project.scripts]
+icebreaker-rebuilt = "icebreaker_rebuilt.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["icebreaker_rebuilt*"]
